@@ -25,6 +25,9 @@
 #else
 #include "hk_config.h"
 #endif
+#if HK_LIGHTS_ABLATION
+#include "micropython_capability_pressure.h"
+#endif
 
 #if HK_ENABLE_APP_MICROPYTHON || HK_ENABLE_CAMERA_FEATURE || HK_ENABLE_APP_KIBBLE_LM
 #include "../../core/hk_menu.h"
@@ -179,6 +182,78 @@ static uint64_t binding_now_us(void)
     (void)hk_time_now_us(hk_time_service(), &now);
     return now;
 }
+
+#if HK_LIGHTS_ABLATION
+static hk_lights_pressure_row_t s_pressure_rows[HK_LIGHTS_PRESSURE_ROWS];
+static unsigned s_pressure_used;
+static unsigned s_pressure_dropped;
+static unsigned s_pressure_probes;
+static uint8_t s_pressure_armed;
+
+void micropython_lights_pressure_arm(unsigned probes)
+{
+    s_pressure_used = 0U;
+    s_pressure_dropped = 0U;
+    s_pressure_probes = probes;
+    s_pressure_armed = 1U;
+}
+
+unsigned micropython_lights_pressure_read(const hk_lights_pressure_row_t **rows,
+                                          unsigned *dropped)
+{
+    s_pressure_armed = 0U;
+    *rows = s_pressure_rows;
+    *dropped = s_pressure_dropped;
+    return s_pressure_used;
+}
+
+static hk_lights_pressure_row_t *probe_light_admission(
+    const micropython_binding_control_t *control, uint32_t run_id, uint32_t ticket)
+{
+    if(!s_pressure_armed || control->operation != MICROPYTHON_BINDING_OP_LED)
+        return NULL;
+    if(s_pressure_used == HK_LIGHTS_PRESSURE_ROWS)
+    {
+        ++s_pressure_dropped;
+        return NULL;
+    }
+
+    uint32_t arguments[6];
+    for(unsigned i = 0; i < 6U; ++i)
+        arguments[i] = control->arguments[i];
+    uint32_t accepted_before = control->accepted_ticket;
+    uint32_t input_before = control->input_length;
+    uint32_t output_before = control->output_length;
+    uint32_t result_before = control->result;
+    hk_lights_pressure_row_t *row = &s_pressure_rows[s_pressure_used++];
+    *row = (hk_lights_pressure_row_t){
+        .run_id = run_id, .ticket = ticket, .complete_before = control->complete_ticket,
+        .level = arguments[0], .competing_level = arguments[0] ? 0U : 10U,
+    };
+    const uint32_t competing[6] = {row->competing_level};
+    uint64_t start = s_pressure_probes ? binding_now_us() : 0U;
+    for(unsigned index = 0; index < s_pressure_probes; ++index)
+    {
+        size_t bytes = SIZE_MAX;
+        /* Core 0 still owns dispatch of the queued request. The second
+         * caller must return at admission while that ticket is outstanding. */
+        micropython_binding_result_t result = micropython_binding_call(
+            MICROPYTHON_BINDING_OP_LED, competing, NULL, 0U, NULL, 0U, &bytes);
+        if(result == MICROPYTHON_BINDING_ERROR_BUSY && bytes == 0U)
+            ++row->busy;
+    }
+    if(s_pressure_probes)
+        row->rejection_us = binding_now_us() - start;
+    row->unchanged = control->run_active && control->run_id == run_id &&
+        control->request_ticket == ticket && control->complete_ticket == row->complete_before &&
+        control->accepted_ticket == accepted_before && control->operation == MICROPYTHON_BINDING_OP_LED &&
+        control->input_length == input_before && control->output_length == output_before &&
+        control->result == result_before;
+    for(unsigned i = 0; i < 6U; ++i)
+        row->unchanged &= control->arguments[i] == arguments[i];
+    return row;
+}
+#endif
 
 static hk_result_t binding_deadline_after(
     uint64_t duration_us, hk_deadline_t *deadline)
@@ -1497,6 +1572,10 @@ void micropython_capability_bridge_tick(void)
                                  MICROPYTHON_BINDING_ERROR_TIMEOUT, 1U);
         return;
     }
+#if HK_LIGHTS_ABLATION
+    hk_lights_pressure_row_t *pressure = probe_light_admission(control, run_id, ticket);
+    uint64_t pressure_dispatch_start = pressure ? binding_now_us() : 0U;
+#endif
     control->accepted_ticket = ticket;
     __sync_synchronize();
     if(control->input_length > binding_input_limit(control->operation))
@@ -1532,6 +1611,13 @@ void micropython_capability_bridge_tick(void)
         binding_cancel_owned_operation(control->operation);
         result = MICROPYTHON_BINDING_ERROR_TIMEOUT;
     }
+#if HK_LIGHTS_ABLATION
+    if(pressure)
+    {
+        pressure->completed_result = result;
+        pressure->dispatch_us = binding_now_us() - pressure_dispatch_start;
+    }
+#endif
     binding_complete_request(control, ticket, result, cancelled);
 }
 

@@ -1,0 +1,23 @@
+{
+  "board": "sipeed-maix-cube",
+  "loading": "K210 BootROM SRAM image",
+  "diagnostic_version": "0.9.0-lightsablation",
+  "diagnostic_image_sha256": "fc8afef3373a4a19d7ab420e89ac491501025dfa51df48b85ba9ac6c9be73b21",
+  "firmware_base_revision": "eeafaf9ab942701b57be7cd5849ca9c4a5b383a1",
+  "pressure_source_sha256": {
+    "firmware/src/adapters/micropython/micropython_capability_bridge.c": "b7453e4f1c2bbb38efe8c253ac32c547b9794e52ea7e694460f0c5b5d51ea279",
+    "firmware/src/adapters/micropython/micropython_capability_pressure.h": "27f9dfd8f98a857316d50afe9f2e854acc473a992e4fdf56e3b2c2b206b5d08b",
+    "firmware/src/controllers/debug_controller.c": "d7e40cb9bf78006d183796285ed421fced2f9741b433be219891c5adaa2d56b3",
+    "firmware/src/diagnostics/lights_pressure.c": "2b8cbb58c3ba6bbacad9164a33963addbf497b2c97e0f91d1cd35bb545103543",
+    "firmware/src/diagnostics/lights_pressure.h": "2b28166feb4a4985f9d237fe06c6ba1efdd012dc197244d6ee02802243c1ad0b"
+  },
+  "script_sha256": "e0604bdc2ca5f9bfc1bbe3cf28fb9ddab5435a6a8522e4ae0386b6242fdb3ea5",
+  "collector_sha256": "4999e20c7db9157bd7db1e33d0615d5dd724681e3730de2453878803ba38edc7",
+  "seed": 417,
+  "rounds": 12,
+  "requests_per_script": 32,
+  "probes_per_request": {
+    "control": 0,
+    "full": 8
+  }
+}

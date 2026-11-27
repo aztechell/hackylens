@@ -57,11 +57,30 @@ symbols reserve 216,912 bytes, including the 128 KiB VM heap and a
 illumination. These figures describe the listed symbols, with shared
 call dependencies and alignment outside their scope.
 
-The script issues synchronous calls one at a time. Saturation is exercised
-by the controlled scheduler in the
-[Shared Script host checks](../README.md#current-evidence). A separate
-board experiment is needed to measure latency under contention. The current
-hardware data cover Maix Cube.
+## Admission at capacity on Maix Cube
+
+The pressure fixture alternates the same LED levels. In both modes, a
+MicroPython script submits 32 synchronous Lights requests. In each of 12
+paired rounds, the collector randomizes the order of a control run and a
+full run. The full mode submits eight synthetic calls through the actual
+bridge admission function while each original request is pending. The
+probe runs on core 0 immediately before it accepts the original ticket.
+The experiment exercises one occupied slot with controlled admission
+attempts from the dispatcher, with one script running on core 1.
+
+All 768 original requests completed. The full runs returned `BUSY` on all
+3,072 additional calls, preserving the pending ticket and payload on
+every observed attempt. The median rejection time was 0.852 µs per call
+using batch averages. The median paired change in script time was +0.25
+µs per request; the median absolute deviation was 47.95 µs and the paired
+range was −633.22 to +1,266.72 µs. This experimental resolution limits
+the interpretation of the end-to-end difference. The recorder checked the
+original firmware version, user-file digests and startup flags after reboot.
+
+See the [image and fixture manifest](evidence/cube-lights-pressure-0.9.0/manifest.json),
+[trial records](evidence/cube-lights-pressure-0.9.0/trials.jsonl),
+[summary](evidence/cube-lights-pressure-0.9.0/summary.json), and
+[restoration record](evidence/cube-lights-pressure-0.9.0/restoration.json).
 
 ## Reproduce
 
@@ -85,4 +104,14 @@ all three user files matched after reboot.
 python tools/lights_ablation.py record --board sipeed-maix-cube --port COM5 --image build/sipeed-maix-cube/hackylens-full-lightsablation.bin --output build/lights-ablation/cube
 python tools/lights_ablation.py footprint --baseline-image <normal.bin> --baseline-elf <normal.elf> --image <diagnostic.bin> --elf <diagnostic.elf>
 python -m conformance.benchmarks.lights_symbols <diagnostic.elf> --output build/lights-ablation/symbols.json
+```
+
+Use the checkout carrying the pressure fixture for the following experiment.
+The `record` command loads the diagnostic image into SRAM, runs both modes,
+and reboots to the installed firmware. Use a fresh output directory.
+
+```text
+python tools/build_firmware.py full --board sipeed-maix-cube --lights-ablation
+python tools/lights_pressure.py record --port COM5 --image build/sipeed-maix-cube/hackylens-full-lightsablation.bin --output build/lights-ablation/cube-pressure
+python tools/lights_pressure.py summarize conformance/benchmarks/evidence/cube-lights-pressure-0.9.0/trials.jsonl
 ```

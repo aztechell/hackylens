@@ -118,6 +118,8 @@ name = "diagnostic"
 paths = [
   "firmware/src/diagnostics/lights_ablation.c",
   "firmware/src/diagnostics/lights_ablation.h",
+  "firmware/src/diagnostics/lights_pressure.c",
+  "firmware/src/diagnostics/lights_pressure.h",
 ]
 
 [[layers]]

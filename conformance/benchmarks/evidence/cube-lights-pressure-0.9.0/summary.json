@@ -1,0 +1,49 @@
+{
+  "paired_rounds": 12,
+  "requests_per_run": 32,
+  "completed_original_requests": 768,
+  "busy_second_calls": 3072,
+  "max_observed_pending_requests": 1,
+  "modes": {
+    "control": {
+      "script_us_per_request": {
+        "median": 19366.921875,
+        "mad": 316.53125,
+        "min": 18733.09375,
+        "max": 19999.625
+      },
+      "dispatch_median_us": {
+        "median": 13.0,
+        "mad": 0.0,
+        "min": 13.0,
+        "max": 13.0
+      }
+    },
+    "full": {
+      "script_us_per_request": {
+        "median": 19652.25,
+        "mad": 316.9375,
+        "min": 19271.6875,
+        "max": 20000.0
+      },
+      "dispatch_median_us": {
+        "median": 12.0,
+        "mad": 0.0,
+        "min": 12.0,
+        "max": 12.0
+      },
+      "rejection_us_per_call": {
+        "median": 0.8515625,
+        "mad": 0.013671875,
+        "min": 0.83203125,
+        "max": 0.8828125
+      }
+    }
+  },
+  "paired_script_delta_us_per_request": {
+    "median": 0.25,
+    "mad": 47.953125,
+    "min": -633.21875,
+    "max": 1266.71875
+  }
+}
