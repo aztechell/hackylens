@@ -1,0 +1,158 @@
+{
+  "attempts": 48,
+  "errors": 0,
+  "paths": {
+    "raw": {
+      "runs": 12,
+      "metrics": {
+        "acquire_us": {
+          "median": 12.0,
+          "mad": 1.0,
+          "min": 11,
+          "max": 14
+        },
+        "batch_us": {
+          "median": 797.0,
+          "mad": 0.0,
+          "min": 796,
+          "max": 797
+        },
+        "us_per_operation": {
+          "median": 6.2265625,
+          "mad": 0.0,
+          "min": 6.21875,
+          "max": 6.2265625
+        },
+        "operations_per_second": {
+          "median": 160602.25846925972,
+          "mad": 0.0,
+          "min": 160602.25846925972,
+          "max": 160804.0201005025
+        },
+        "cleanup_us": {
+          "median": 22.0,
+          "mad": 0.0,
+          "min": 21,
+          "max": 22
+        }
+      }
+    },
+    "provider": {
+      "runs": 12,
+      "metrics": {
+        "acquire_us": {
+          "median": 12.0,
+          "mad": 0.5,
+          "min": 11,
+          "max": 13
+        },
+        "batch_us": {
+          "median": 1204.0,
+          "mad": 0.0,
+          "min": 1203,
+          "max": 1206
+        },
+        "us_per_operation": {
+          "median": 9.40625,
+          "mad": 0.0,
+          "min": 9.3984375,
+          "max": 9.421875
+        },
+        "operations_per_second": {
+          "median": 106312.29235880398,
+          "mad": 0.0,
+          "min": 106135.98673300166,
+          "max": 106400.66500415628
+        },
+        "cleanup_us": {
+          "median": 21.0,
+          "mad": 0.0,
+          "min": 21,
+          "max": 22
+        }
+      }
+    },
+    "owned": {
+      "runs": 12,
+      "metrics": {
+        "acquire_us": {
+          "median": 12.0,
+          "mad": 0.0,
+          "min": 12,
+          "max": 12
+        },
+        "batch_us": {
+          "median": 1266.0,
+          "mad": 1.0,
+          "min": 1264,
+          "max": 1267
+        },
+        "us_per_operation": {
+          "median": 9.890625,
+          "mad": 0.0078125,
+          "min": 9.875,
+          "max": 9.8984375
+        },
+        "operations_per_second": {
+          "median": 101105.84518167457,
+          "mad": 79.7994042475766,
+          "min": 101026.04577742699,
+          "max": 101265.82278481012
+        },
+        "cleanup_us": {
+          "median": 21.0,
+          "mad": 0.0,
+          "min": 20,
+          "max": 21
+        }
+      }
+    },
+    "script": {
+      "runs": 12,
+      "metrics": {
+        "heap_before_bytes": {
+          "median": 992.0,
+          "mad": 0.0,
+          "min": 992,
+          "max": 992
+        },
+        "heap_after_bytes": {
+          "median": 1056.0,
+          "mad": 0.0,
+          "min": 1056,
+          "max": 1056
+        },
+        "heap_after_gc_bytes": {
+          "median": 1056.0,
+          "mad": 0.0,
+          "min": 1056,
+          "max": 1056
+        },
+        "batch_us": {
+          "median": 2621457.5,
+          "mad": 1104.0,
+          "min": 2579952,
+          "max": 2622576
+        },
+        "us_per_operation": {
+          "median": 20480.13671875,
+          "mad": 8.625,
+          "min": 20155.875,
+          "max": 20488.875
+        },
+        "operations_per_second": {
+          "median": 48.82779903991616,
+          "mad": 0.020554670656235174,
+          "min": 48.80697451665843,
+          "max": 49.613326139401046
+        },
+        "cleanup_us": {
+          "median": 37.0,
+          "mad": 0.0,
+          "min": 37,
+          "max": 38
+        }
+      }
+    }
+  }
+}

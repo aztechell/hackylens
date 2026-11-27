@@ -11,6 +11,9 @@
 #include "hal_time.h"
 #include "hal_watchdog.h"
 #include "hk_config.h"
+#if HK_LIGHTS_ABLATION
+#include "../diagnostics/lights_ablation.h"
+#endif
 #if HK_ENABLE_QR_DECODER || HK_ENABLE_APRILTAG_DECODER
 #include "../adapters/micropython/micropython_camera_codes.h"
 #endif
@@ -277,7 +280,13 @@ void micropython_runtime_poll(void)
         if(g_cleanup_pending && (executor_done || !micropython_state_active(shared->state)))
         {
             g_cleanup_pending = 0U;
+#if HK_LIGHTS_ABLATION
+            uint64_t cleanup_start = hal_time_us();
+            hk_result_t cleanup_result = micropython_capability_bridge_cleanup();
+            hk_lights_ablation_cleanup(shared->run_id, hal_time_us() - cleanup_start, cleanup_result);
+#else
             micropython_capability_bridge_cleanup();
+#endif
             __sync_synchronize();
             if(micropython_state_active(shared->state))
             {

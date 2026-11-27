@@ -1,0 +1,31 @@
+{
+  "baseline": {
+    "image_bytes": 1685880,
+    "image_sha256": "53e7a561ad8dcdc1e864a2e9f5cc4b4ac01d7c50e67dff51d807f94faf933f13",
+    "elf_sha256": "2dc62fabf7ddae6726294ea8e3a45918eb052ad1c6eb554275ffb4d4a0759480",
+    "sections_bytes": {
+      ".text": 1314632,
+      ".rodata": 212608,
+      ".data": 8872,
+      ".bss": 3081472
+    }
+  },
+  "diagnostic": {
+    "image_bytes": 1686840,
+    "image_sha256": "7210934cec3b948c465e91e22547b92143c5a3b442ab51171f0c6fcc26bc0dc4",
+    "elf_sha256": "0f6f9aae46dfe1f08c886269e7b9916452fdc5f46b27265d5a53e64a45030499",
+    "sections_bytes": {
+      ".text": 1315384,
+      ".rodata": 212816,
+      ".data": 8872,
+      ".bss": 3081472
+    }
+  },
+  "diagnostic_image_delta_bytes": 960,
+  "diagnostic_section_delta_bytes": {
+    ".bss": 0,
+    ".data": 0,
+    ".rodata": 208,
+    ".text": 752
+  }
+}

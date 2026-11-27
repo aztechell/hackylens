@@ -37,6 +37,24 @@ directories `huskylens-sen0305` and `sipeed-maix-cube`. Each contains
 `wdt-before.json`, `wdt-after.json`, `wdt-reboot.log`, file digests, the
 original settings snapshot, and the production verification files.
 
+## Maix Cube repeat on 0.9.0
+
+The STOP test on the research revision recorded the boot banner 5.456 s
+after STOP and the WDT1 autostart suppression message after 7.459 s. Both
+HMPY acceptance runs passed. Restoration returned the Cube to
+`0.9.0-uartmenu`, the original Autostart OFF setting, and the original
+three files with matching digests and startup metadata.
+[Repeat evidence](../conformance/reports/k210-0.9.0-cube-wdt1/report.md)
+
+The capture wrapper validates both images, performs the STOP experiment
+and restores the Cube. Supply the diagnostic image with its build
+attestation and a verified copy of the installed firmware with its board
+sidecar.
+
+```text
+python tools/repeat_cube_wdt1.py --port COM5 --diagnostic <wdtfi.bin> --restore-image <installed.bin> --restore-version <installed-version> --output build/hardware-acceptance/cube-wdt1
+```
+
 ## Safety and evidence
 
 - Flashing replaces the installed firmware and requires explicit operator

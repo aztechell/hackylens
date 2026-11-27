@@ -97,3 +97,10 @@ for the cross-builds after building both targets.
 ```text
 python -m conformance.adapters.k210.describe_build <checkout> <output.json>
 ```
+
+The [Lights overhead experiment](benchmarks/README.md) records separate
+Maix Cube measurements for the raw, provider, owned and MicroPython paths.
+
+The [Maix Cube WDT1 repeat](reports/k210-0.9.0-cube-wdt1/report.md) records
+the physical STOP branch of CT-19, including reset cause, file survival
+and restoration.

@@ -708,7 +708,8 @@ def write_config(stage: Path, disabled_apps: set[str],
                  audio_enabled: bool = False,
                  sky_glide_bench: bool = False,
                  uart_logger_menu: bool = False,
-                 uart_logger_bench: bool = False) -> None:
+                 uart_logger_bench: bool = False,
+                 lights_ablation: bool = False) -> None:
     version = read_firmware_version()
     if wdt_fault_injection:
         version += "-wdtfi"
@@ -718,6 +719,8 @@ def write_config(stage: Path, disabled_apps: set[str],
         version += "-uartbench"
     elif uart_logger_menu:
         version += "-uartmenu"
+    if lights_ablation:
+        version += "-lightsablation"
     lines = [
         "#ifndef HK_CONFIG_H",
         "#define HK_CONFIG_H",
@@ -731,6 +734,7 @@ def write_config(stage: Path, disabled_apps: set[str],
     lines.extend([
         f"#define HK_ENABLE_AUDIO_FEATURE {int(audio_enabled)}",
         f"#define HK_MICROPYTHON_WDT_FAULT_INJECTION {1 if wdt_fault_injection else 0}",
+        f"#define HK_LIGHTS_ABLATION {int(lights_ablation)}",
         f"#define HK_ENABLE_CAMERA_FEATURE ({camera_consumers})",
         "#define HK_ENABLE_QR_FEATURE HK_ENABLE_APP_QR_CAMERA",
         '#include "hk_config_default.h"',
@@ -747,7 +751,8 @@ def stage_target(sdk: Path, target_name: str, board: Board,
                   wdt_fault_injection: bool = False,
                   service_selection: service_bindings.Selection | None = None,
                   *, sky_glide_bench: bool = False, uart_logger_menu: bool = False,
-                  uart_logger_bench: bool = False) -> Path:
+                  uart_logger_bench: bool = False,
+                  lights_ablation: bool = False) -> Path:
     target = TARGETS[target_name]
     stage = sdk / "src" / str(target["project"])
     if stage.exists():
@@ -797,7 +802,7 @@ def stage_target(sdk: Path, target_name: str, board: Board,
     write_config(stage, disabled_apps, wdt_fault_injection,
                  audio_enabled=board.drivers["audio"] != "none",
                  sky_glide_bench=sky_glide_bench, uart_logger_menu=uart_logger_menu,
-                 uart_logger_bench=uart_logger_bench)
+                 uart_logger_bench=uart_logger_bench, lights_ablation=lights_ablation)
     write_project_cmake(stage, micropython_package, board, disabled_apps,
                         sky_glide_bench=sky_glide_bench, uart_logger_bench=uart_logger_bench)
     return stage
@@ -808,7 +813,8 @@ def build_target(name: str, board: Board, sdk: Path, toolchain_bin: Path,
                  service_selection: service_bindings.Selection,
                  wdt_fault_injection: bool = False, *,
                  sky_glide_bench: bool = False, uart_logger_menu: bool = False,
-                 uart_logger_bench: bool = False) -> Path:
+                 uart_logger_bench: bool = False,
+                 lights_ablation: bool = False) -> Path:
     target = TARGETS[name]
     project = str(target["project"])
     output_name = Path(str(target["output"]))
@@ -822,6 +828,8 @@ def build_target(name: str, board: Board, sdk: Path, toolchain_bin: Path,
             f"{output_name.stem}-skybench{output_name.suffix}"
         )
     local_suffix = "-uartbench" if uart_logger_bench else "-uartmenu" if uart_logger_menu else ""
+    if lights_ablation:
+        local_suffix = "-lightsablation"
     if local_suffix:
         output_name = output_name.with_name(output_name.stem + local_suffix + output_name.suffix)
     out_image = ROOT / "build" / board.id / output_name
@@ -843,6 +851,7 @@ def build_target(name: str, board: Board, sdk: Path, toolchain_bin: Path,
         sdk, name, board, disabled_apps, micropython_package, littlefs,
         wdt_fault_injection, service_selection, sky_glide_bench=sky_glide_bench,
         uart_logger_menu=uart_logger_menu, uart_logger_bench=uart_logger_bench,
+        lights_ablation=lights_ablation,
     )
     print(f"[STAGE] {stage}")
 
@@ -985,6 +994,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="Show UART LOGGER C in the menu of a local full image.")
     parser.add_argument("--uart-logger-bench", action="store_true",
                         help="Enable UART LOGGER measurements in a local image.")
+    parser.add_argument("--lights-ablation", action="store_true",
+                        help="Build an isolated Lights overhead experiment under build/.")
     return parser.parse_args(argv)
 
 
@@ -995,6 +1006,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.uart_logger_bench and (args.target != "full" or args.sky_glide_bench
                                   or args.wdt_fault_injection):
         raise RuntimeError("--uart-logger-bench requires an independent full diagnostic build")
+    if args.lights_ablation and (
+        args.target != "full" or args.sky_glide_bench or args.wdt_fault_injection
+        or args.uart_logger_menu or args.uart_logger_bench
+    ):
+        raise RuntimeError("--lights-ablation requires an independent full diagnostic build")
     try:
         board = load_board(args.board)
     except ContractError as exc:
@@ -1045,10 +1061,15 @@ def main(argv: list[str] | None = None) -> int:
         raise RuntimeError("--uart-logger-bench requires UART LOGGER and MicroPython")
     if args.uart_logger_menu and "uart-logger" in disabled_apps:
         raise RuntimeError("--uart-logger-menu requires UART LOGGER")
+    if args.lights_ablation and (
+        "micropython" in disabled_apps or "hackylens.cap.lights" in set(args.disable_capability)
+    ):
+        raise RuntimeError("--lights-ablation requires MicroPython and Lights")
     build_target(
         args.target, board, sdk, toolchain, disabled_apps, exclusions,
         composition, args.wdt_fault_injection, sky_glide_bench=args.sky_glide_bench,
         uart_logger_menu=args.uart_logger_menu, uart_logger_bench=args.uart_logger_bench,
+        lights_ablation=args.lights_ablation,
     )
     return 0
 

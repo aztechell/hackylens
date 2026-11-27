@@ -1,0 +1,45 @@
+{
+  "attestation_type": "hackylens-firmware-build",
+  "board_id": "sipeed-maix-cube",
+  "build_profile": "hackylens-wdt-fault-injection",
+  "composition": {
+    "capabilities_sha256": "e976adf960de187f1a59e99c8792dec8498944e9d6f425d0d35352b11588b74a",
+    "disabled_apps": [],
+    "disabled_capabilities": [],
+    "enabled_apps": [
+      "accelerometer",
+      "apriltag",
+      "axp173",
+      "buttons",
+      "camera",
+      "color-tracker",
+      "face-detect",
+      "face-recognition",
+      "files",
+      "kibble-lm",
+      "micropython",
+      "object-detect",
+      "object-gate",
+      "pong",
+      "power",
+      "qr-camera",
+      "recorder",
+      "settings",
+      "sky-glide",
+      "terminal",
+      "uart-logger"
+    ],
+    "exclusions": []
+  },
+  "firmware_version": "0.9.0",
+  "image": {
+    "sha256": "0f440cdb6eae0cf6b36b048c3f586ad14523714d9c54420496e0c2d59070b8d1",
+    "size": 1686136
+  },
+  "platform_id": "kendryte-k210",
+  "release_qualified": false,
+  "runtime_profile": "hackylens-cube",
+  "schema": 2,
+  "target": "full",
+  "wdt_fault_injection": true
+}

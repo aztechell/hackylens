@@ -114,6 +114,13 @@ name = "controller"
 paths = ["firmware/src/controllers/**"]
 
 [[layers]]
+name = "diagnostic"
+paths = [
+  "firmware/src/diagnostics/lights_ablation.c",
+  "firmware/src/diagnostics/lights_ablation.h",
+]
+
+[[layers]]
 name = "ui"
 paths = ["firmware/src/ui/**"]
 
@@ -197,6 +204,11 @@ reason = "generated app descriptors contain no implementation or hardware policy
 from = ["adapter"]
 to = ["board", "platform-hal", "driver"]
 reason = "language adapters must not implement hardware access"
+
+[[forbidden_edges]]
+from = ["app", "sdk", "app-runtime", "adapter", "capability-implementation"]
+to = ["diagnostic"]
+reason = "the isolated measurement paths are private to firmware diagnostics"
 
 [[forbidden_edges]]
 from = ["capability-implementation"]

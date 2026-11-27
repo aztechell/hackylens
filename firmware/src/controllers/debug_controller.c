@@ -9,6 +9,9 @@
 #include "../core/hk_screen.h"
 #include "../core/hk_string.h"
 #include "hk_config.h"
+#if HK_LIGHTS_ABLATION
+#include "../diagnostics/lights_ablation.h"
+#endif
 #if defined(HK_SKY_GLIDE_BENCH) || defined(HK_UART_LOGGER_BENCH)
 #include "../capabilities/display_trace_private.h"
 #endif
@@ -62,6 +65,10 @@ static void debug_wdt_autostart(const char *value)
 
 void debug_uart_handle_command(const char *cmd)
 {
+#if HK_LIGHTS_ABLATION
+    if(hk_lights_ablation_command(cmd))
+        return;
+#endif
 #if defined(HK_SKY_GLIDE_BENCH) || defined(HK_UART_LOGGER_BENCH)
     if(hk_display_trace_debug(cmd))
         return;

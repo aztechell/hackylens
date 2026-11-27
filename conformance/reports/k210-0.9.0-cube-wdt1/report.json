@@ -1,0 +1,71 @@
+{
+  "board": "sipeed-maix-cube",
+  "diagnostic_version": "0.9.0-wdtfi",
+  "diagnostic_image_sha256": "0f440cdb6eae0cf6b36b048c3f586ad14523714d9c54420496e0c2d59070b8d1",
+  "restored_version": "0.9.0-uartmenu",
+  "restored_image_sha256": "9b7fcd9f046d36c58bc76faaa773f466f926f710f99e09bc749b8d74e08bc760",
+  "run_id": 1,
+  "stop_acknowledged": true,
+  "ready_observed": true,
+  "boot_after_stop_us": 5455983,
+  "suppression_after_stop_us": 7459208,
+  "recovery_boot_flags": 1,
+  "fixture_and_user_file_digests_match": true,
+  "original_user_files_restored": 3,
+  "autostart_restored": 0,
+  "acceptance_before_and_after": "PASS",
+  "specification": "0.1.0",
+  "case": "CT-19 STOP fault-injection on a physical Maix Cube",
+  "firmware_source_revision": "dcb46d48e51b144acca08daa6bc8b96b2d66be47",
+  "build_base_revision": "7d3e7dbfc94ded50e40af0d35dd226b14286fca5",
+  "firmware_overrides_git_blobs": {
+    "firmware/src/app_runtime/runtime.c": "90583a941858cc151f5e6d4f53b6bcecc3101c0c",
+    "firmware/src/app_runtime/runtime_private.h": "64c533bcdc579d9f9ba75ea07475a6501b507aee",
+    "firmware/src/runtime/app_runtime_integration.c": "987726d206c7d52cff52bd1bdc03990c994526bc",
+    "firmware/src/services/micropython_runtime.c": "98a80d9ba41440f643630180ed1636335bb42ff1"
+  },
+  "pre_and_post": {
+    "before": {
+      "acceptance": "PASS",
+      "boot_flags": 0,
+      "runtime": {
+        "runtime_state": 0,
+        "exit_reason": 0,
+        "run_id": 0
+      },
+      "file_count": 4,
+      "wdt_fixture_selected_for_startup": true,
+      "raw_report_sha256": "50639b231a433d0c537b42de24554606d560788a3237f0c90cd8e8360d346bcd"
+    },
+    "after": {
+      "acceptance": "PASS",
+      "boot_flags": 1,
+      "runtime": {
+        "runtime_state": 0,
+        "exit_reason": 0,
+        "run_id": 0
+      },
+      "file_count": 4,
+      "wdt_fixture_selected_for_startup": true,
+      "raw_report_sha256": "8b23eec3339cd1a046cc6ad876bb6c1b44086440daccab1cba8fc66be993af7a"
+    }
+  },
+  "attempts": [
+    {
+      "outcome": "setup-timeout",
+      "stop_sent": false,
+      "firmware_restored": true
+    },
+    {
+      "outcome": "pass",
+      "stop_sent": true,
+      "firmware_restored": true
+    }
+  ],
+  "raw_uart_sha256": "68e069d291b88c5c738d496f91db7c3b8e758b3b53b61cd4ff2321daa6369715",
+  "capture_tool_sha256": "4881ffc972e4023ade8f956bc8456d445a4fbb43f96c56d2349e4b60e75d7fe0",
+  "evidence_sha256": {
+    "wdt-reboot.log": "20f4d7f075775ba9ec826236a33d7d73da00c4597310d851a678b6a481bfd7be",
+    "diagnostic-attestation.json": "4c21d141f82192cfe4fa46b077a32b2e8ed53c43194a8e377ceac996c8b8d5fe"
+  }
+}

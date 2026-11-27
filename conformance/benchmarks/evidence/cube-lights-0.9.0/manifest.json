@@ -1,0 +1,16 @@
+{
+  "board": "sipeed-maix-cube",
+  "firmware_version": "0.9.0-lightsablation",
+  "selected_image_sha256": "7210934cec3b948c465e91e22547b92143c5a3b442ab51171f0c6fcc26bc0dc4",
+  "collector_base_revision": "dcb46d48e51b144acca08daa6bc8b96b2d66be47",
+  "collector_sha256": "d59ce667e1fc81bf94e15e30bfb2101f2e6d9880746e72c4d4adc7d0862cc9e4",
+  "script_sha256": "786926ea4b0134a9b0749d14dcf036f25d36b38e4db80bc31d489e567c56dddb",
+  "spec_sha256": {
+    "README.md": "6baf2c434f73474947bda294ce90bfc5c980e9a7b92a6304a0d9e7f577981ada",
+    "SERVICES.md": "8cb1d3eecf127617c6e1a7850d97f8e86780794b4514d8e400e78eac1f00fb44"
+  },
+  "operations_per_batch": 128,
+  "warmup_operations": 32,
+  "requested_rounds": 12,
+  "order_seed": 301
+}

@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "elf_sha256": "0f6f9aae46dfe1f08c886269e7b9916452fdc5f46b27265d5a53e64a45030499",
+  "scope": "selected symbol sizes; shared call dependencies and alignment are outside these totals",
+  "groups": {
+    "raw_driver": {
+      "symbols": {
+        "lights_illum_set": {
+          "bytes": 104,
+          "kind": "T"
+        }
+      },
+      "sum_bytes": 104
+    },
+    "typed_binding": {
+      "symbols": {
+        "k210_lights_set_level": {
+          "bytes": 118,
+          "kind": "t"
+        }
+      },
+      "sum_bytes": 118
+    },
+    "ownership": {
+      "symbols": {
+        "hk_lights_set_level": {
+          "bytes": 110,
+          "kind": "T"
+        },
+        "validate_session": {
+          "bytes": 102,
+          "kind": "t"
+        }
+      },
+      "sum_bytes": 212
+    },
+    "script_binding_and_dispatch": {
+      "symbols": {
+        "binding_led": {
+          "bytes": 52,
+          "kind": "t"
+        },
+        "micropython_binding_call": {
+          "bytes": 642,
+          "kind": "T"
+        },
+        "micropython_capability_bridge_tick": {
+          "bytes": 1028,
+          "kind": "T"
+        }
+      },
+      "sum_bytes": 1722
+    },
+    "diagnostic_wrappers": {
+      "symbols": {
+        "write_raw": {
+          "bytes": 36,
+          "kind": "t"
+        },
+        "write_provider": {
+          "bytes": 18,
+          "kind": "t"
+        },
+        "write_owned": {
+          "bytes": 16,
+          "kind": "t"
+        }
+      },
+      "sum_bytes": 70
+    },
+    "script_reserved_storage": {
+      "symbols": {
+        "g_heap": {
+          "bytes": 131072,
+          "kind": "b"
+        },
+        "g_shared_storage": {
+          "bytes": 69696,
+          "kind": "b"
+        },
+        "g_control_storage": {
+          "bytes": 16128,
+          "kind": "b"
+        },
+        "g_illumination_lights": {
+          "bytes": 16,
+          "kind": "b"
+        }
+      },
+      "sum_bytes": 216912
+    }
+  }
+}

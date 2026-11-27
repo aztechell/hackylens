@@ -1,0 +1,16 @@
++0.045008s STATE run=0 state=0 exit=0
++0.092519s HELLO sipeed-maix-cube 0.9.0-wdtfi boot_flags=0 DTR/RTS deasserted
++0.139216s STATE run=1 state=1 exit=0
++0.139339s RUN acknowledged run=1
++0.186331s STATE run=1 state=2 exit=0
++0.233168s STDOUT run=1 b'WDT_READY\n'
++0.373300s STATE run=1 state=3 exit=2
++0.373444s STOP acknowledged; passively observing the same UART connection
++5.458880s RX b'[POWER] AXP173 status=0xC1 rails=power-on-defaults\r\n[POWER] POW=BACK auto-off=disabled verified\r\n[SETTINGS] flash jedec=EF6018\r\n[SETTINGS] loaded slot=1 seq=92 schema=v10\r\n[LCD] spi original-ish'
++5.506185s RX b' clk=15500000\r\n[LCD] init original sequence\r\n'
++5.784893s RX b'[LINK] I2C slave 0x32 IO6/IO7\r\n[BOOT] HackyLens 0.9.0-wdtfi full\r\n[BOOT] modular firmware ready\r\n[LCD] IO38=DC via GPIOHS output bit15, IO37=RST, IO36=SPI0_SS3\r\n[BTN] map LEFT=1 OK=2 RIGHT=4 BACK=8\r\n[LED] illum candidate IO32 PWM2_CH3 default OFF'
++5.804944s RX b'\r\n[RGB] candidate IO13/IO12/IO14 PWM2_CH0/1/2 default OFF\r\n[SD] candidate IO27=SCLK IO28=D0 IO26=D1 IO29=CS\r\n[SHOT] UART command HKSHOT streams BMP screenshot over USB serial\r\n[DEBUG] HKHELP lists commands available in this build\r\n[SETTINGS] flash slots 0x'
++5.828909s RX b'7FE000/0x7FF000\r\n[APP] count=18\r\n[APP] 0 title=CAMERA\r\n[APP] 1 title=QR-CAMERA\r\n[APP] 2 title=FACE DETECT\r\n[APP] 3 title=FACE RECOG\r\n[APP] 4 title=OBJECT DETECT\r\n[APP] 5 title=APRILTAG\r\n[APP] 6 title=FILES\r\n[APP] 7 title=RECORDER\r\n[APP] 8 title=ACCELEROMET'
++5.876814s RX b'ER\r\n[APP] 9 title=AXP173\r\n[APP] 10 title=MICRO-PYTHON\r\n[APP] 11 title=TERMINAL\r\n[APP] 12 title=BUTTONS\r\n[APP] 13 title=PONG\r\n[APP] 14 title=SKY GLIDE C\r\n[APP] 15 title=KibbleLM\r\n[APP] 16 title=SETTINGS\r\n[APP] 17 title=POWER\r\n[LCD] draw static boot logo\r\n'
++7.695124s RX b'[SD] card init ok type=SDHC\r\n[SD] FAT32 mounted lba=8192 spc=64 root=2 clusters=245984\r\n'
++7.788073s RX b'[BOOT] MicroPython autostart suppressed after WDT1 reset\r\n'

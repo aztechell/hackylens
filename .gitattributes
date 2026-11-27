@@ -4,3 +4,7 @@ docs/evidence/phase2-*.json text eol=lf
 docs/evidence/phase3-*.json text eol=lf
 docs/research/workloads/*.json text eol=lf
 docs/research/workloads/*.jsonl text eol=lf
+conformance/benchmarks/evidence/** text eol=lf
+conformance/reports/k210-0.9.0-cube-wdt1/*.json text eol=lf
+conformance/reports/k210-0.9.0-cube-wdt1/*.log text eol=lf
+tools/repeat_cube_wdt1.py text eol=lf
