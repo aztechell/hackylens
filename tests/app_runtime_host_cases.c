@@ -299,7 +299,7 @@ static int check_tick_render_budget(void)
     CHECK(hk_app_switch_poll(
               hk_app_runtime_host_switch(&host),
               hk_app_runtime_host_now_us(&host)) == HK_ERR_DEADLINE_EXCEEDED);
-    CHECK(check_inactive(&host, HK_OK) == 0);
+    CHECK(check_inactive(&host, HK_ERR_DEADLINE_EXCEEDED) == 0);
     CHECK(s_simple.stop_reason == HK_APP_STOP_DEADLINE);
     CHECK(s_simple.stop_calls == 1U);
     CHECK(hk_app_runtime_host_cleanup_calls(&host) == 1U);
@@ -310,7 +310,7 @@ static int check_tick_render_budget(void)
     CHECK(hk_app_switch_poll(
               hk_app_runtime_host_switch(&host),
               hk_app_runtime_host_now_us(&host)) == HK_ERR_DEADLINE_EXCEEDED);
-    CHECK(check_inactive(&host, HK_OK) == 0);
+    CHECK(check_inactive(&host, HK_ERR_DEADLINE_EXCEEDED) == 0);
     CHECK(s_simple.stop_reason == HK_APP_STOP_DEADLINE);
     CHECK(s_simple.stop_calls == 1U);
     return 0;
