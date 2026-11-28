@@ -30,6 +30,8 @@ def check(case: dict, events: list[dict], limits: dict) -> None:
             fields.append(event["app"])
         if kind in {"prepare", "request_close", "retire", "saved_context", "present"}:
             fields.append(event["outcome"])
+        if kind == "nested_dispatch":
+            fields.extend((event["action"], event["outcome"]))
         if kind == "saved_context":
             require(event["borrowed"] is False, "a copied context exposed active instance storage")
         if kind == "start":

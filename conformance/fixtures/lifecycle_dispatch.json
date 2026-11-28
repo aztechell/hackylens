@@ -1,0 +1,34 @@
+[
+  {
+    "id": "reject-competing-runtime-before-scope-prepare",
+    "scenario": "CT-03",
+    "actions": ["open-a", "open-competing-runtime", "send-media", "open-b", "close"],
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success",
+      "return open-competing-runtime busy A success", "media A", "return send-media success A success",
+      "runtime_close A", "stop A", "retire success", "prepare B success", "start B",
+      "return open-b success B success", "runtime_close B", "stop B", "retire success",
+      "return close success none success"
+    ]
+  },
+  {
+    "id": "reject-start-media-without-losing-active-instance",
+    "scenario": "CT-03",
+    "actions": ["media-during-start", "open-a", "send-media", "close"],
+    "observations": [
+      "prepare A success", "start A", "nested_dispatch media invalid_state", "return open-a success A success",
+      "media A", "return send-media success A success", "runtime_close A", "stop A", "retire success",
+      "return close success none success"
+    ]
+  },
+  {
+    "id": "reject-nested-close-without-losing-active-instance",
+    "scenario": "CT-03",
+    "actions": ["close-during-media", "open-a", "send-media", "close"],
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success", "media A",
+      "nested_dispatch close invalid_state", "return send-media success A success",
+      "runtime_close A", "stop A", "retire success", "return close success none success"
+    ]
+  }
+]

@@ -15,6 +15,12 @@ static uint8_t has_active(const hk_app_switch_t *switcher)
     return (uint8_t)(switcher && switcher->active);
 }
 
+static uint8_t can_dispatch(const hk_app_switch_t *switcher)
+{
+    return hk_app_runtime_state(&switcher->runtime) == HK_APP_RUNTIME_RUNNING &&
+           !switcher->runtime.callback_active;
+}
+
 static void sync_runtime_state(hk_app_switch_t *switcher)
 {
     if(has_active(switcher) &&
@@ -76,7 +82,7 @@ hk_result_t hk_app_switch_open(
     (void)input;
     if(!switcher || !app)
         return HK_ERR_INVALID_ARGUMENT;
-    if(switcher->transition_active)
+    if(switcher->transition_active || switcher->runtime.callback_active)
         return HK_ERR_BUSY;
     switcher->transition_active = 1U;
     if(switcher->active)
@@ -153,6 +159,8 @@ static hk_result_t close_with_result(
         }
         return HK_PENDING;
     }
+    if(switcher->runtime.callback_active)
+        return HK_ERR_INVALID_STATE;
     switcher->transition_active = 1U;
     {
         hk_result_t result = close_active(switcher, reason, cause);
@@ -174,6 +182,8 @@ static hk_result_t dispatch_event(
 {
     hk_result_t result;
 
+    if(!can_dispatch(switcher))
+        return HK_ERR_INVALID_STATE;
     event->struct_size = sizeof(*event);
     event->struct_version = HK_APP_EVENT_VERSION;
     event->sequence = ++switcher->runtime.event_sequence;
@@ -379,6 +389,8 @@ hk_result_t hk_app_switch_poll(
         return HK_ERR_INVALID_ARGUMENT;
     if(!has_active(switcher))
         return HK_OK;
+    if(!can_dispatch(switcher))
+        return HK_ERR_INVALID_STATE;
     result = poll_tick(switcher, now_us);
     if(result != HK_OK || !has_active(switcher))
         return result;

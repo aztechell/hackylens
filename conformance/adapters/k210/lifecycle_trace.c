@@ -17,6 +17,8 @@ static hk_app_context_t saved_context;
 static int fail_start;
 static int fail_event;
 static int close_during_start;
+static int media_during_start;
+static int close_during_media;
 static int timer_overrun;
 static int fail_deadline;
 static int stop_overrun;
@@ -39,6 +41,7 @@ static const char *outcome(hk_result_t result)
     case HK_ERR_CANCELLED: return "cancelled";
     case HK_ERR_STALE_HANDLE: return "stale";
     case HK_ERR_INVALID_STATE: return "invalid_state";
+    case HK_ERR_BUSY: return "busy";
     case HK_ERR_IO: return "io";
     case HK_ERR_INTERNAL: return "internal";
     case HK_ERR_DEADLINE_EXCEEDED: return "deadline";
@@ -106,6 +109,12 @@ static hk_result_t start(const hk_app_context_t *context)
         hk_result_t result = hk_app_switch_close(switcher, HK_APP_STOP_FORCED);
         printf("{\"event\":\"request_close\",\"outcome\":\"%s\"}\n", outcome(result));
     }
+    if(media_during_start)
+    {
+        hk_result_t result = hk_app_switch_media(switcher, HK_APP_MEDIA_INSERTED, 1,
+                                                hk_app_runtime_host_now_us(&host));
+        printf("{\"event\":\"nested_dispatch\",\"action\":\"media\",\"outcome\":\"%s\"}\n", outcome(result));
+    }
     return fail_start ? HK_ERR_IO : HK_OK;
 }
 
@@ -139,6 +148,11 @@ static hk_result_t event(const hk_app_context_t *context, const hk_app_event_t *
         return HK_ERR_INTERNAL;
     if(input->kind == HK_APP_EVENT_MEDIA)
     {
+        if(close_during_media)
+        {
+            hk_result_t result = hk_app_switch_close(switcher, HK_APP_STOP_FORCED);
+            printf("{\"event\":\"nested_dispatch\",\"action\":\"close\",\"outcome\":\"%s\"}\n", outcome(result));
+        }
         if(probe_saved_context)
         {
             void *borrow = NULL;
@@ -196,6 +210,7 @@ int main(int argc, char **argv)
 {
     hk_app_t app_a;
     hk_app_t app_b;
+    hk_app_runtime_t competing_runtime;
     hk_app_v2_entry_t running_entry = entry;
     if(hk_app_runtime_host_init(&host) != HK_OK)
         return 2;
@@ -207,6 +222,8 @@ int main(int argc, char **argv)
     runtime->ops.prepare = prepare;
     runtime->ops.cleanup = cleanup;
     runtime->ops.deadline_after_us = create_deadline;
+    if(hk_app_runtime_init(&competing_runtime, &runtime->ops, runtime->teardown_budget_us) != HK_OK)
+        return 2;
     switch_clock_next = switcher->ops.now_us;
     switcher->ops.now_us = read_switch_clock;
     present_next = switcher->ops.render_present;
@@ -276,6 +293,16 @@ int main(int argc, char **argv)
             close_during_start = 1;
             continue;
         }
+        if(strcmp(action, "media-during-start") == 0)
+        {
+            media_during_start = 1;
+            continue;
+        }
+        if(strcmp(action, "close-during-media") == 0)
+        {
+            close_during_media = 1;
+            continue;
+        }
         if(strcmp(action, "overrun-timer") == 0)
         {
             timer_overrun = 1;
@@ -318,6 +345,8 @@ int main(int argc, char **argv)
             result = hk_app_switch_open(switcher, &app_a, NULL);
         else if(strcmp(action, "open-b") == 0)
             result = hk_app_switch_open(switcher, &app_b, NULL);
+        else if(strcmp(action, "open-competing-runtime") == 0)
+            result = hk_app_runtime_launch(&competing_runtime, &app_b);
         else if(strcmp(action, "open-invalid") == 0)
         {
             hk_app_t invalid = app_a;

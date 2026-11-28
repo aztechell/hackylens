@@ -18,6 +18,7 @@ SPEC = ROOT / "docs/spec/v0.1"
 FIXTURE = ROOT / "conformance/fixtures/time.json"
 LIFECYCLE_FIXTURE = ROOT / "conformance/fixtures/lifecycle.json"
 LIFECYCLE_FAULTS_FIXTURE = ROOT / "conformance/fixtures/lifecycle_faults.json"
+LIFECYCLE_DISPATCH_FIXTURE = ROOT / "conformance/fixtures/lifecycle_dispatch.json"
 COMPOSITION_FIXTURE = ROOT / "conformance/fixtures/composition.json"
 ADMISSION_FIXTURE = ROOT / "conformance/fixtures/composition_admission.json"
 LIGHTS_FIXTURE = ROOT / "conformance/fixtures/lights.json"
@@ -131,6 +132,7 @@ def score(bundle: Path) -> dict:
     fixtures = {"CT-02": COMPOSITION_FIXTURE, "composition_admission": ADMISSION_FIXTURE,
                 "CT-09": FIXTURE, "CT-11": LIGHTS_FIXTURE,
                 "lifecycle": LIFECYCLE_FIXTURE, "lifecycle_faults": LIFECYCLE_FAULTS_FIXTURE,
+                "lifecycle_dispatch": LIFECYCLE_DISPATCH_FIXTURE,
                 "external_link": LINK_FIXTURE,
                 "shared_script": SCRIPT_FIXTURE, "script_runtime": SCRIPT_RUNTIME_FIXTURE}
     if "CT-09" not in fixture_digests or not set(fixture_digests) <= set(fixtures):
@@ -182,7 +184,7 @@ def score(bundle: Path) -> dict:
             raise ValueError("composition admission requires the common CT-02 fixture")
         checks_by_scenario["CT-02"].extend(score_case(case, bundle / "traces", limits, composition.check)
                                           for case in read_json(ADMISSION_FIXTURE))
-    for groups, oracle in ((("lifecycle", "lifecycle_faults"), lifecycle.check),
+    for groups, oracle in ((("lifecycle", "lifecycle_faults", "lifecycle_dispatch"), lifecycle.check),
                            (("external_link",), external_link.check),
                            (("shared_script",), shared_script.check),
                            (("script_runtime",), shared_script.check)):

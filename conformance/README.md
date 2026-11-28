@@ -70,6 +70,11 @@ timer clock faults, cadence overflow, and render and presentation errors.
 The extended timer-overrun case also checks the runtime's retained error.
 Archived bundles select their fixtures by the manifest fingerprints.
 
+The [dispatch fixtures](fixtures/lifecycle_dispatch.json) probe a competing
+runtime and reentrant calls from start and event callbacks. They score both
+the nested request result and the live instance's subsequent dispatch and
+retirement.
+
 The repeated Shared Script case checks that
 one pending request blocks another and that both script-owned light channels
 can be reclaimed after each of 32 cycles. An adapter for
