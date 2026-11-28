@@ -104,6 +104,15 @@ for the cross-builds after building both targets.
 python -m conformance.adapters.k210.describe_build <checkout> <output.json>
 ```
 
+Inspect the linked native registry for each full K210 image with an ELF-aware
+GNU `objdump` on `PATH`. The check reads the actual table pointers and count
+and verifies that the table and all attested descriptors occupy allocated
+read-only sections.
+
+```text
+python -m conformance.adapters.k210.registry_elf <image.elf> <image.attestation.json> <output.json>
+```
+
 The [Lights overhead experiment](benchmarks/README.md) records separate
 Maix Cube measurements for the raw, provider, owned and MicroPython paths.
 
