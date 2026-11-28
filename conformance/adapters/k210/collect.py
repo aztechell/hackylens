@@ -221,6 +221,7 @@ def collect(destination: Path, *, time_only: bool = False,
     if not time_only:
         inputs.update(composition_trace.collect(trace_dir, compiler, flags))
         fixtures["CT-02"] = sha256(composition_trace.FIXTURE)
+        fixtures["composition_admission"] = sha256(composition_trace.ADMISSION_FIXTURE)
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
     compiler_version = subprocess.check_output([compiler, "--version"], text=True).splitlines()[0]
@@ -260,7 +261,7 @@ def collect(destination: Path, *, time_only: bool = False,
                           else "K210 Time binding with host hooks, native runtime with simulated "
                                "providers, Lights and External Link with peripheral hooks, the MicroPython "
                                "capability bridge with a controlled scheduler, MicroPython runtime with a VM "
-                               "stub and controlled executor, and SEN0305 composition fixtures"),
+                               "stub and controlled executor, and SEN0305/Maix Cube composition fixtures"),
         "bindings": bindings,
         "limits": limits,
         "fixtures_sha256": fixtures,

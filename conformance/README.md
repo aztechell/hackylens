@@ -107,10 +107,13 @@ python -m conformance.adapters.k210.describe_build <checkout> <output.json>
 Inspect the linked native registry for each full K210 image with an ELF-aware
 GNU `objdump` on `PATH`. The check reads the actual table pointers and count
 and verifies that the table and all attested descriptors occupy allocated
-read-only sections.
+read-only sections. To compare embedded IDs, lifecycle entry pointers,
+state capacities and scheduling limits with the build declaration and raw
+manifests, pass the matching cross-build record and manifest directory.
 
 ```text
 python -m conformance.adapters.k210.registry_elf <image.elf> <image.attestation.json> <output.json>
+python -m conformance.adapters.k210.registry_elf <image.elf> <image.attestation.json> <output.json> --build-record <cross-build.json> --app-manifests <checkout>/firmware/src/apps
 ```
 
 The [Lights overhead experiment](benchmarks/README.md) records separate

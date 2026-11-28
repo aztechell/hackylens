@@ -19,6 +19,7 @@ FIXTURE = ROOT / "conformance/fixtures/time.json"
 LIFECYCLE_FIXTURE = ROOT / "conformance/fixtures/lifecycle.json"
 LIFECYCLE_FAULTS_FIXTURE = ROOT / "conformance/fixtures/lifecycle_faults.json"
 COMPOSITION_FIXTURE = ROOT / "conformance/fixtures/composition.json"
+ADMISSION_FIXTURE = ROOT / "conformance/fixtures/composition_admission.json"
 LIGHTS_FIXTURE = ROOT / "conformance/fixtures/lights.json"
 LINK_FIXTURE = ROOT / "conformance/fixtures/external_link.json"
 SCRIPT_FIXTURE = ROOT / "conformance/fixtures/shared_script.json"
@@ -39,7 +40,16 @@ OBSERVATIONS = {
     "CT-18": ("SCR-04", "SCR-05", "OWN-05"),
     "CT-20": ("ARC-03", "SCR-02", "SCR-03", "SCR-05"),
 }
-QUALIFIED_COMPOSITION_CHECKS = ("equivalent-manifest-ordering", "preserve-disabled-autostart-id")
+COMPOSITION_PROOFS = {
+    "CMP-02": (("reject-invalid-identity", "reject-duplicate-identity", "reject-duplicate-native-identity",
+                "exclude-absent-required-service", "reject-explicitly-required-app", "admit-with-optional-service-absent",
+                "select-real-apps-with-optional-accelerometer", "require-real-recorder-on-both-boards"),
+               "Invalid and duplicate identities were rejected. Required services gated app admission on both "
+               "boards, optional absence selected an explicit fallback, and audited selection observed no resource I/O."),
+    "CMP-03": (("equivalent-manifest-ordering", "preserve-disabled-autostart-id"),
+               "Equivalent manifest inputs produced identical registries. "
+               "Compiled lookup preserved the disabled app ID and the peer's identity."),
+}
 
 
 def read_json(path: Path):
@@ -118,7 +128,8 @@ def score(bundle: Path) -> dict:
     if manifest["schema_version"] != 1 or manifest["specification"] != "0.1.0":
         raise ValueError("unsupported manifest or specification version")
     fixture_digests = manifest["fixtures_sha256"]
-    fixtures = {"CT-02": COMPOSITION_FIXTURE, "CT-09": FIXTURE, "CT-11": LIGHTS_FIXTURE,
+    fixtures = {"CT-02": COMPOSITION_FIXTURE, "composition_admission": ADMISSION_FIXTURE,
+                "CT-09": FIXTURE, "CT-11": LIGHTS_FIXTURE,
                 "lifecycle": LIFECYCLE_FIXTURE, "lifecycle_faults": LIFECYCLE_FAULTS_FIXTURE,
                 "external_link": LINK_FIXTURE,
                 "shared_script": SCRIPT_FIXTURE, "script_runtime": SCRIPT_RUNTIME_FIXTURE}
@@ -166,6 +177,11 @@ def score(bundle: Path) -> dict:
         if scenario in fixture_digests:
             checks_by_scenario[scenario] = [score_case(case, bundle / "traces", limits, oracle)
                                            for case in read_json(fixtures[scenario])]
+    if "composition_admission" in fixture_digests:
+        if "CT-02" not in fixture_digests:
+            raise ValueError("composition admission requires the common CT-02 fixture")
+        checks_by_scenario["CT-02"].extend(score_case(case, bundle / "traces", limits, composition.check)
+                                          for case in read_json(ADMISSION_FIXTURE))
     for groups, oracle in ((("lifecycle", "lifecycle_faults"), lifecycle.check),
                            (("external_link",), external_link.check),
                            (("shared_script",), shared_script.check),
@@ -182,13 +198,14 @@ def score(bundle: Path) -> dict:
                 if any(check["status"] in {"PASS", "FAIL"} for check in checks)
                 for identity in OBSERVATIONS[scenario]}
     composition_results = {check["id"]: check for check in checks_by_scenario.get("CT-02", ())}
-    composition_proof = [composition_results[identity] for identity in QUALIFIED_COMPOSITION_CHECKS
-                         if identity in composition_results]
-    for check in composition_proof:
-        if check["status"] == "FAIL":
-            violations["CMP-03"].append(check["id"])
-    composition_complete = (len(composition_proof) == len(QUALIFIED_COMPOSITION_CHECKS)
-                            and all(check["status"] == "PASS" for check in composition_proof))
+    completed = {}
+    for identity, (required, reason) in COMPOSITION_PROOFS.items():
+        proof = [composition_results[name] for name in required if name in composition_results]
+        for check in proof:
+            if check["status"] == "FAIL":
+                violations[identity].append(check["id"])
+        if len(proof) == len(required) and all(check["status"] == "PASS" for check in proof):
+            completed[identity] = {"reason": reason, "evidence": [check["evidence"] for check in proof]}
     requirements = []
     for row in rows:
         identity = row["requirement_id"]
@@ -198,10 +215,8 @@ def score(bundle: Path) -> dict:
         elif identity in violations:
             result.update(status="FAIL", reason="An independent observation violated this requirement.",
                           failed_checks=violations[identity])
-        elif identity == "CMP-03" and composition_complete:
-            result.update(status="PASS", reason="Equivalent manifest inputs produced identical registries. "
-                          "Compiled lookup preserved the disabled app ID and the peer's identity.",
-                          evidence=[check["evidence"] for check in composition_proof])
+        elif identity in completed:
+            result.update(status="PASS", **completed[identity])
         elif identity in observed:
             result.update(status="NOT RUN", reason="The host observations provide partial evidence. "
                           "Full requirement evaluation is pending.")

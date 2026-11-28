@@ -1,0 +1,31 @@
+[
+  {
+    "id": "reject-duplicate-native-identity",
+    "source": "fixture",
+    "variants": ["duplicate-native-id"],
+    "expect": [{"outcome": "rejected", "phase": "manifest"}]
+  },
+  {
+    "id": "select-real-apps-with-optional-accelerometer",
+    "variants": ["sen-full", "cube-full", "cube-without-accelerometer"],
+    "expect": [
+      {"board": "huskylens-sen0305", "outcome": "accepted", "enabled_count": 18,
+       "exclusions": ["accelerometer", "axp173", "recorder"], "effects": [],
+       "fallbacks": [{"app": "apriltag", "service": "accelerometer", "behavior": "optical-distance-only"}]},
+      {"board": "sipeed-maix-cube", "outcome": "accepted", "enabled_count": 21,
+       "exclusions": [], "effects": [], "fallbacks": []},
+      {"board": "sipeed-maix-cube", "outcome": "accepted", "enabled_count": 20,
+       "exclusions": ["accelerometer"], "effects": [],
+       "fallbacks": [{"app": "apriltag", "service": "accelerometer", "behavior": "optical-distance-only"}]}
+    ]
+  },
+  {
+    "id": "require-real-recorder-on-both-boards",
+    "variants": ["sen-require-recorder", "cube-require-recorder"],
+    "expect": [
+      {"board": "huskylens-sen0305", "outcome": "rejected", "phase": "admission", "effects": []},
+      {"board": "sipeed-maix-cube", "outcome": "accepted", "enabled_count": 21,
+       "exclusions": [], "effects": [], "fallbacks": []}
+    ]
+  }
+]
