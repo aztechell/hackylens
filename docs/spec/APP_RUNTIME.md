@@ -132,6 +132,10 @@ Close callback failure is retained and teardown still runs. Start failure
 proceeds directly through the documented failure unwind before the running
 event surface is reached.
 
+Runtime Close begins the private `CLOSING` stage. The callback can use an
+existing scoped session for cleanup. New scoped acquisitions and SDK work
+are rejected from `CLOSING` through retirement.
+
 A terminal `event` or `render` callback failure uses that same running instance
 termination path. Runtime first retains the original callback error, then
 delivers exactly one Runtime Close event with `HK_APP_STOP_CALLBACK_FAILED`, and
@@ -233,14 +237,16 @@ and `FAULTED`. The private launch/teardown stages are:
 REUSABLE
   -> STARTING
   -> RUNNING
+  -> CLOSING
   -> STOPPING
   -> SCOPE_CLEANUP
   -> INVALIDATING
   -> REUSABLE
 ```
 
-`STARTING` covers scope preparation and the `start` callback. `STOPPING` is the
-`stop` callback. `SCOPE_CLEANUP` retires runtime-owned service sessions and
+`STARTING` covers scope preparation and the `start` callback. `CLOSING` is
+the terminal runtime-close notification. `STOPPING` is the `stop` callback.
+`SCOPE_CLEANUP` retires runtime-owned service sessions and
 production fallback resources. Generation exhaustion leaves the slot faulted
 until reboot; generations do not wrap.
 

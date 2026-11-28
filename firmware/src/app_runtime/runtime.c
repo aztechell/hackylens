@@ -225,7 +225,7 @@ static hk_result_t terminate_running(
         ++runtime->event_sequence, timestamp_us,
         {.close = {reason, 0U}},
     };
-    runtime->stage = HK_APP_STAGE_RUNNING;
+    runtime->stage = HK_APP_STAGE_CLOSING;
     result = enter_callback(runtime);
     if(result == HK_OK)
     {
@@ -441,6 +441,20 @@ static hk_result_t validate_callback_context(
     return HK_OK;
 }
 
+static uint8_t scope_is_closing(const hk_app_runtime_t *runtime)
+{
+    return runtime->teardown_started || runtime->stage == HK_APP_STAGE_CLOSING;
+}
+
+hk_result_t hk_app_context_allow_work(const hk_app_context_t *ctx)
+{
+    hk_app_runtime_t *runtime;
+    hk_result_t result = validate_callback_context(ctx, &runtime);
+    if(result == HK_OK && scope_is_closing(runtime))
+        return HK_ERR_INVALID_STATE;
+    return result;
+}
+
 hk_result_t hk_app_context_identity(
     const hk_app_context_t *ctx,
     const char **app_id,
@@ -504,7 +518,7 @@ hk_result_t hk_app_context_external_link(const hk_app_context_t *ctx,
         *session = &runtime->external_link;
         return HK_OK;
     }
-    if(runtime->teardown_started) return HK_ERR_INVALID_STATE;
+    if(scope_is_closing(runtime)) return HK_ERR_INVALID_STATE;
     if(runtime->ops.claim_external_link)
         result = runtime->ops.claim_external_link(mode_features, &runtime->external_link);
     else
@@ -532,7 +546,7 @@ hk_result_t hk_app_context_display(
             *session = &runtime->display[i];
             return HK_OK;
         }
-    if(runtime->teardown_started)
+    if(scope_is_closing(runtime))
         return HK_ERR_INVALID_STATE;
     for(unsigned i = 0U; i < 2U; ++i)
         if(!runtime->display[i].service) {
@@ -564,7 +578,7 @@ hk_result_t hk_app_context_lights(
             *session = &runtime->lights[i];
             return HK_OK;
         }
-    if(runtime->teardown_started)
+    if(scope_is_closing(runtime))
         return HK_ERR_INVALID_STATE;
     for(unsigned i = 0U; i < 3U; ++i)
         if(!runtime->lights[i].service) {
@@ -624,7 +638,7 @@ hk_result_t hk_app_context_request_close(const hk_app_context_t *ctx)
 
     if(result != HK_OK)
         return result;
-    if(runtime->state != HK_APP_RUNTIME_RUNNING)
+    if(runtime->stage != HK_APP_STAGE_RUNNING)
         return HK_ERR_INVALID_STATE;
     runtime->close_requested = 1U;
     return HK_OK;
@@ -649,7 +663,7 @@ hk_result_t hk_app_context_wakeup_token(
     result = validate_callback_context(ctx, NULL);
     if(result != HK_OK)
         return result;
-    if(s_callback_runtime->state != HK_APP_RUNTIME_RUNNING)
+    if(s_callback_runtime->stage != HK_APP_STAGE_RUNNING)
         return HK_ERR_INVALID_STATE;
     token->struct_size = sizeof(*token);
     token->struct_version = HK_APP_WAKEUP_TOKEN_VERSION;
@@ -695,7 +709,7 @@ hk_result_t hk_app_context_request_render(
 
     if(result != HK_OK)
         return result;
-    if(runtime->state != HK_APP_RUNTIME_RUNNING)
+    if(runtime->stage != HK_APP_STAGE_RUNNING)
         return HK_ERR_INVALID_STATE;
     if(!runtime->descriptor->entry->render)
         return HK_ERR_FEATURE_UNAVAILABLE;

@@ -30,6 +30,7 @@ typedef enum
     HK_APP_STAGE_REUSABLE = 0,
     HK_APP_STAGE_STARTING,
     HK_APP_STAGE_RUNNING,
+    HK_APP_STAGE_CLOSING,
     HK_APP_STAGE_STOPPING,
     HK_APP_STAGE_SCOPE_CLEANUP,
     HK_APP_STAGE_INVALIDATING,
@@ -143,6 +144,7 @@ hk_result_t hk_app_context_deferred_token(
 hk_result_t hk_app_runtime_validate_token(
     const hk_app_runtime_t *runtime,
     hk_app_runtime_token_t token);
+hk_result_t hk_app_context_allow_work(const hk_app_context_t *ctx);
 
 #ifdef __cplusplus
 }

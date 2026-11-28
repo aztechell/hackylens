@@ -1,0 +1,85 @@
+[
+  {
+    "id": "scope-deadline-spans-held-providers",
+    "scenario": "CT-06",
+    "actions": ["hold-scope", "open-a", "close"],
+    "observations": [
+      "prepare A success", "start A", "scope_claim start light-base success", "scope_claim start display-base success",
+      "scope_claim start link success", "return open-a success A success", "runtime_close A",
+      "scope_claim notification light-base success", "scope_claim notification light-rgb invalid_state",
+      "scope_claim notification display-overlay invalid_state", "scope_claim notification link success",
+      "scope_claim notification service-work invalid_state",
+      "teardown_clock success", "stop A", "scope_claim stop light-base success",
+      "scope_claim stop light-rgb invalid_state", "scope_claim stop display-overlay invalid_state", "scope_claim stop link success",
+      "scope_claim stop service-work invalid_state",
+      "provider_retire light-base success", "provider_retire display-base success", "provider_retire link success",
+      "retire success", "return close success none success"
+    ]
+  },
+  {
+    "id": "scope-clock-failure-denies-new-link",
+    "scenario": "CT-06",
+    "actions": ["hold-scope-without-link", "fail-deadline-clock", "open-a", "close"],
+    "expired_at_stop": true,
+    "expired_at_retire": true,
+    "observations": [
+      "prepare A success", "start A", "scope_claim start light-base success", "scope_claim start display-base success",
+      "return open-a success A success", "runtime_close A", "scope_claim notification light-base success",
+      "scope_claim notification light-rgb invalid_state", "scope_claim notification display-overlay invalid_state",
+      "scope_claim notification link invalid_state", "scope_claim notification service-work invalid_state",
+      "teardown_clock internal", "stop A", "scope_claim stop light-base success",
+      "scope_claim stop light-rgb invalid_state", "scope_claim stop display-overlay invalid_state", "scope_claim stop link invalid_state",
+      "scope_claim stop service-work invalid_state",
+      "provider_retire light-base success", "provider_retire display-base success",
+      "retire success", "return close internal none internal"
+    ]
+  },
+  {
+    "id": "scope-local-light-failure-leaves-display-and-link-reusable",
+    "scenario": "CT-06",
+    "actions": ["hold-scope", "open-a", "send-media", "fail-light-retire", "close", "probe-scope-reuse", "send-wakeup"],
+    "observations": [
+      "prepare A success", "start A", "scope_claim start light-base success", "scope_claim start display-base success",
+      "scope_claim start link success", "return open-a success A success", "media A", "return send-media success A success",
+      "runtime_close A", "scope_claim notification light-base success", "scope_claim notification light-rgb invalid_state",
+      "scope_claim notification display-overlay invalid_state", "scope_claim notification link success",
+      "scope_claim notification service-work invalid_state",
+      "teardown_clock success", "stop A", "scope_claim stop light-base success",
+      "scope_claim stop light-rgb invalid_state", "scope_claim stop display-overlay invalid_state", "scope_claim stop link success",
+      "scope_claim stop service-work invalid_state",
+      "provider_retire light-base deadline", "provider_retire display-base success", "provider_retire link success",
+      "retire success", "return close deadline none deadline", "scope_retired stale", "scope_claim reuse light-base invalid_state",
+      "scope_claim reuse light-rgb success", "scope_claim reuse display-base success", "scope_claim reuse link success",
+      "return send-wakeup stale none deadline"
+    ]
+  },
+  {
+    "id": "scope-expired-stop-still-retires-held-providers",
+    "scenario": "CT-06",
+    "actions": ["hold-scope", "overrun-stop", "open-a", "close"],
+    "expired_at_retire": true,
+    "observations": [
+      "prepare A success", "start A", "scope_claim start light-base success", "scope_claim start display-base success",
+      "scope_claim start link success", "return open-a success A success", "runtime_close A",
+      "scope_claim notification light-base success", "scope_claim notification light-rgb invalid_state",
+      "scope_claim notification display-overlay invalid_state", "scope_claim notification link success",
+      "scope_claim notification service-work invalid_state",
+      "teardown_clock success", "stop A", "scope_claim stop light-base success",
+      "scope_claim stop light-rgb invalid_state", "scope_claim stop display-overlay invalid_state", "scope_claim stop link success",
+      "scope_claim stop service-work invalid_state",
+      "provider_retire light-base deadline", "provider_retire display-base deadline", "provider_retire link deadline",
+      "retire success", "return close io none io"
+    ]
+  },
+  {
+    "id": "scope-partial-prepare-retires-without-start-or-stop",
+    "scenario": "CT-05",
+    "actions": ["fail-after-prepare-display", "open-a", "probe-scope-reuse"],
+    "observations": [
+      "scope_claim prepare display-base success", "prepare A io", "teardown_clock success",
+      "provider_retire display-base success", "retire success", "return open-a io none io",
+      "scope_retired stale", "scope_claim reuse light-base success", "scope_claim reuse light-rgb success",
+      "scope_claim reuse display-base success", "scope_claim reuse link success"
+    ]
+  }
+]

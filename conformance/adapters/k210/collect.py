@@ -25,6 +25,7 @@ FIXTURE = ROOT / "conformance/fixtures/time.json"
 LIFECYCLE_FIXTURE = ROOT / "conformance/fixtures/lifecycle.json"
 LIFECYCLE_FAULTS_FIXTURE = ROOT / "conformance/fixtures/lifecycle_faults.json"
 LIFECYCLE_DISPATCH_FIXTURE = ROOT / "conformance/fixtures/lifecycle_dispatch.json"
+LIFECYCLE_SCOPE_FIXTURE = ROOT / "conformance/fixtures/lifecycle_scope.json"
 LIGHTS_FIXTURE = ROOT / "conformance/fixtures/lights.json"
 LINK_FIXTURE = ROOT / "conformance/fixtures/external_link.json"
 SCRIPT_FIXTURE = ROOT / "conformance/fixtures/shared_script.json"
@@ -32,6 +33,7 @@ SCRIPT_RUNTIME_FIXTURE = ROOT / "conformance/fixtures/script_runtime.json"
 TIME_LIMITS = {"max_interval_us": 300_000_000, "max_slice_us": 5_000}
 LIFECYCLE_SOURCES = (
     "conformance/adapters/k210/lifecycle_trace.c",
+    "conformance/adapters/k210/scope_trace.c",
     "firmware/src/app_runtime/runtime.c",
     "firmware/src/app_runtime/surface.c",
     "firmware/src/app_runtime/switch.c",
@@ -47,6 +49,7 @@ LIFECYCLE_SOURCES = (
     "tests/capability_fake_external_link.c",
     "tests/app_runtime_host_support.c",
 )
+LIFECYCLE_LINKER_FLAGS = tuple(f"-Wl,--wrap=hk_{service}_retire" for service in ("lights", "display", "external_link"))
 
 
 def fixture_args(case: dict) -> list[str]:
@@ -132,8 +135,10 @@ def collect(destination: Path, *, time_only: bool = False,
             includes = (include, capabilities, ROOT / "firmware/src", RUNTIME_SOURCE.parent,
                         ROOT / "sdk/include", ROOT / "tests")
             runtime_inputs = {name: source_overrides.get(ROOT / name, ROOT / name) for name in LIFECYCLE_SOURCES}
-            compile_trace(compiler, flags, runtime_executable, includes, runtime_inputs.values())
-            for fixture in (LIFECYCLE_FIXTURE, LIFECYCLE_FAULTS_FIXTURE, LIFECYCLE_DISPATCH_FIXTURE):
+            compile_trace(compiler, [*flags, *LIFECYCLE_LINKER_FLAGS], runtime_executable, includes,
+                          runtime_inputs.values())
+            for fixture in (LIFECYCLE_FIXTURE, LIFECYCLE_FAULTS_FIXTURE, LIFECYCLE_DISPATCH_FIXTURE,
+                            LIFECYCLE_SCOPE_FIXTURE):
                 lifecycle = json.loads(fixture.read_text(encoding="utf-8"))
                 run_cases(runtime_executable, lifecycle, lambda case: case["actions"], trace_dir)
                 fixtures[fixture.stem] = sha256(fixture)
@@ -142,6 +147,8 @@ def collect(destination: Path, *, time_only: bool = False,
                 "firmware/src/app_runtime/runtime_private.h", "firmware/src/app_runtime/switch.h",
                 "sdk/include/hackylens/app/context.h", "sdk/include/hackylens/app/runtime.h",
                 "tests/app_runtime_host_support.h",
+                "conformance/adapters/k210/scope_trace.h",
+                "firmware/src/runtime/app_services.h",
             )})
             lights_executable = executable.with_stem("lights_trace")
             lights_sources = (
@@ -247,6 +254,7 @@ def collect(destination: Path, *, time_only: bool = False,
         limits["Lights"] = {"channel_mask": 7, "max_level": 1000}
         limits["External Link"] = {"poll_bytes": 32, "i2c_transfer_bytes": 256, "active_operations": 1}
         limits["Shared Script"] = {"observed_pending_requests": 1}
+        limits["Lifecycle"] = {"teardown_budget_us": 100_000}
     manifest = {
         "schema_version": 1,
         "specification": "0.1.0",
@@ -257,7 +265,8 @@ def collect(destination: Path, *, time_only: bool = False,
         "changed_inputs": changed,
         "evaluated_scopes": scopes,
         "environment": {"kind": "host-controlled-clock", "platform": platform.platform(),
-                        "compiler": compiler_version, "flags": flags},
+                        "compiler": compiler_version, "flags": flags,
+                        **({"lifecycle_linker_flags": LIFECYCLE_LINKER_FLAGS} if not time_only else {})},
         "configuration": ("K210 Time binding with host clock, wait and lock hooks" if time_only
                           else "K210 Time binding with host hooks, native runtime with simulated "
                                "providers, Lights and External Link with peripheral hooks, the MicroPython "

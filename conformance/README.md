@@ -75,6 +75,14 @@ runtime and reentrant calls from start and event callbacks. They score both
 the nested request result and the live instance's subsequent dispatch and
 retirement.
 
+The [scope fixtures](fixtures/lifecycle_scope.json) observe one teardown
+deadline at `stop`, each held typed provider and the cleanup hook. They
+also probe claims during runtime-close and stop, partial preparation,
+local provider failure and reuse. The K210 host collector uses the GNU
+linker's `--wrap` option to record calls at these provider boundaries.
+Lights and Display use their portable implementations with controlled
+backends. External Link uses a test backend for this lifecycle fixture.
+
 The repeated Shared Script case checks that
 one pending request blocks another and that both script-owned light channels
 can be reclaimed after each of 32 cycles. An adapter for

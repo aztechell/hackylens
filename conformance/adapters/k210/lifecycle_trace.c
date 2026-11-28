@@ -1,4 +1,5 @@
 #include "app_runtime_host_support.h"
+#include "scope_trace.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -53,6 +54,7 @@ static const char *outcome(hk_result_t result)
 static hk_result_t prepare(void *user, const hk_app_t *app)
 {
     hk_result_t result = prepare_next(user, app);
+    result = scope_trace_prepare(hk_app_runtime_host_runtime(&host), result);
     printf("{\"event\":\"prepare\",\"app\":\"%s\",\"outcome\":\"%s\"}\n",
            app->id, outcome(result));
     return result;
@@ -69,7 +71,9 @@ static hk_result_t cleanup(void *user, hk_deadline_t deadline)
 
 static hk_result_t create_deadline(void *user, uint64_t budget, hk_deadline_t *deadline)
 {
-    return fail_deadline ? HK_ERR_INTERNAL : deadline_next(user, budget, deadline);
+    hk_result_t result = fail_deadline ? HK_ERR_INTERNAL : deadline_next(user, budget, deadline);
+    scope_trace_deadline(budget, *deadline, result);
+    return result;
 }
 
 static hk_result_t read_switch_clock(void *user, uint64_t *now)
@@ -104,6 +108,7 @@ static hk_result_t start(const hk_app_context_t *context)
     memset(storage, 0xa5, size);
     printf("{\"event\":\"start\",\"app\":\"%s\",\"instance\":%" PRIu32
            ",\"state_nonzero_bytes\":%u}\n", app, identity, nonzero_bytes);
+    scope_trace_claim(context);
     if(close_during_start)
     {
         hk_result_t result = hk_app_switch_close(switcher, HK_APP_STOP_FORCED);
@@ -144,6 +149,8 @@ static hk_result_t event(const hk_app_context_t *context, const hk_app_event_t *
         fail_switch_clock = 1;
     if(timer_overrun && input->kind == HK_APP_EVENT_TIMER)
         return hk_app_runtime_host_advance_us(&host, 101);
+    if(input->kind == HK_APP_EVENT_RUNTIME_CLOSE)
+        scope_trace_probe(context, "notification");
     if(fail_close_event && input->kind == HK_APP_EVENT_RUNTIME_CLOSE)
         return HK_ERR_INTERNAL;
     if(input->kind == HK_APP_EVENT_MEDIA)
@@ -192,6 +199,7 @@ static hk_result_t stop(const hk_app_context_t *context)
     printf("{\"event\":\"stop\",\"app\":\"%s\",\"instance\":%" PRIu32
            ",\"deadline_us\":%" PRIu64 ",\"now_us\":%" PRIu64 "}\n",
            app, identity, deadline.at_us, hk_app_runtime_host_now_us(&host));
+    scope_trace_probe(context, "stop");
     if(stop_overrun)
     {
         if(hk_app_runtime_host_advance_us(&host, HK_APP_RUNTIME_HOST_TEARDOWN_BUDGET_US + 1) != HK_OK)
@@ -236,6 +244,26 @@ int main(int argc, char **argv)
     {
         const char *action = argv[i];
         hk_result_t result;
+        if(strcmp(action, "hold-scope") == 0 || strcmp(action, "hold-scope-without-link") == 0)
+        {
+            scope_trace_arm(strcmp(action, "hold-scope") == 0);
+            continue;
+        }
+        if(strcmp(action, "fail-light-retire") == 0)
+        {
+            scope_trace_fail_light();
+            continue;
+        }
+        if(strcmp(action, "fail-after-prepare-display") == 0)
+        {
+            scope_trace_arm_partial_prepare();
+            continue;
+        }
+        if(strcmp(action, "probe-scope-reuse") == 0)
+        {
+            scope_trace_reuse(runtime, state, sizeof(state));
+            continue;
+        }
         if(strcmp(action, "prepare-fails") == 0)
         {
             hk_app_runtime_host_fail_prepare(&host, HK_ERR_IO);

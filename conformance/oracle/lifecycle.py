@@ -13,8 +13,11 @@ class FirstErrorLost(ValueError):
     """The stored instance error differs from the primary terminal error."""
 
 
+class NewScopeDuringTeardown(ValueError):
+    """A terminal callback acquired authority it did not already hold."""
+
+
 def check(case: dict, events: list[dict], limits: dict) -> None:
-    del limits  # Lifecycle compares the deadline passed to two separate hooks.
     app = None
     instance = None
     prior_instances = set()
@@ -23,6 +26,8 @@ def check(case: dict, events: list[dict], limits: dict) -> None:
     deadline = None
     observations = []
     timer_delays = []
+    acquired = set()
+    created_deadline = None
     for event in events:
         kind = event["event"]
         fields = [kind]
@@ -32,6 +37,34 @@ def check(case: dict, events: list[dict], limits: dict) -> None:
             fields.append(event["outcome"])
         if kind == "nested_dispatch":
             fields.extend((event["action"], event["outcome"]))
+        if kind == "scope_claim":
+            phase, capability, status = (event[name] for name in ("phase", "capability", "outcome"))
+            fields.extend((phase, capability, status))
+            require(event["granted"] is (status == "success"), "claim status and returned authority disagree")
+            if event["granted"] and phase == "start":
+                acquired.add(capability)
+            if event["granted"] and phase in {"notification", "stop"} and capability not in acquired:
+                raise NewScopeDuringTeardown(f"{phase} granted new {capability} authority")
+        if kind == "teardown_clock":
+            fields.append(event["outcome"])
+            require(created_deadline is None, "teardown computed more than one deadline")
+            budget, now, created_deadline = (event[name] for name in ("budget_us", "now_us", "deadline_us"))
+            require(uint(now) and uint(budget) and budget > 0 and budget == limits["teardown_budget_us"],
+                    "teardown did not use its declared positive budget")
+            wanted = now + budget if event["outcome"] == "success" else 0
+            require(uint(created_deadline) and created_deadline < 2**64 - 1 and created_deadline == wanted,
+                    "teardown clock did not produce its expected absolute or expired deadline")
+        if kind == "provider_retire":
+            fields.extend((event["capability"], event["outcome"]))
+            expected_deadline = deadline if deadline is not None else created_deadline
+            require(expected_deadline is not None and expected_deadline == event["deadline_us"],
+                    "provider retirement changed the computed teardown deadline")
+            require(event["held_after"] is False, "provider retained authority after forced retirement")
+            if case.get("expired_at_retire"):
+                require(event["now_us"] >= expected_deadline, "provider retirement was not observed after expiry")
+        if kind == "scope_retired":
+            fields.append(event["context"])
+            require(event["state_nonzero_bytes"] == 0, "retired state was not cleared")
         if kind == "saved_context":
             require(event["borrowed"] is False, "a copied context exposed active instance storage")
         if kind == "start":
@@ -63,6 +96,8 @@ def check(case: dict, events: list[dict], limits: dict) -> None:
             timer_delays.append(event["observed_us"] - event["scheduled_us"])
         if kind == "stop":
             deadline = event["deadline_us"]
+            if created_deadline is not None:
+                require(deadline == created_deadline, "stop did not receive the computed deadline")
             if case.get("expired_at_stop"):
                 require(uint(deadline) and deadline <= event["now_us"],
                         "clock failure did not pass an expired deadline to stop")
@@ -70,10 +105,11 @@ def check(case: dict, events: list[dict], limits: dict) -> None:
                 require(uint(deadline) and deadline < 2**64 - 1 and deadline > event["now_us"],
                         "stop did not receive a finite future deadline in the nominal-clock fixture")
         if kind == "retire":
-            if deadline is not None:
-                require(event["deadline_us"] == deadline, "stop and retirement received different deadlines")
+            expected_deadline = deadline if deadline is not None else created_deadline
+            if expected_deadline is not None:
+                require(event["deadline_us"] == expected_deadline, "retirement did not receive the computed deadline")
                 if case.get("expired_at_retire"):
-                    require(event["now_us"] >= deadline, "retirement was not observed after expiry")
+                    require(event["now_us"] >= expected_deadline, "retirement was not observed after expiry")
             deadline = None
         if kind == "return":
             failure = case.get("retained_failure")

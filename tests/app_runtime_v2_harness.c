@@ -129,8 +129,10 @@ static hk_result_t fake_event(
         trace('T');
     else
         trace('E');
+    hk_app_runtime_stage_t stage = event->kind == HK_APP_EVENT_RUNTIME_CLOSE ?
+        HK_APP_STAGE_CLOSING : HK_APP_STAGE_RUNNING;
     if(hk_app_runtime_state(s_fixture->runtime) != HK_APP_RUNTIME_RUNNING ||
-       hk_app_runtime_stage(s_fixture->runtime) != HK_APP_STAGE_RUNNING ||
+       hk_app_runtime_stage(s_fixture->runtime) != stage ||
        callback_state(ctx) != HK_OK)
         return HK_ERR_INTERNAL;
     if(event->kind == HK_APP_EVENT_RUNTIME_CLOSE)

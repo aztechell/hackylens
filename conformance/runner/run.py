@@ -19,6 +19,7 @@ FIXTURE = ROOT / "conformance/fixtures/time.json"
 LIFECYCLE_FIXTURE = ROOT / "conformance/fixtures/lifecycle.json"
 LIFECYCLE_FAULTS_FIXTURE = ROOT / "conformance/fixtures/lifecycle_faults.json"
 LIFECYCLE_DISPATCH_FIXTURE = ROOT / "conformance/fixtures/lifecycle_dispatch.json"
+LIFECYCLE_SCOPE_FIXTURE = ROOT / "conformance/fixtures/lifecycle_scope.json"
 COMPOSITION_FIXTURE = ROOT / "conformance/fixtures/composition.json"
 ADMISSION_FIXTURE = ROOT / "conformance/fixtures/composition_admission.json"
 LIGHTS_FIXTURE = ROOT / "conformance/fixtures/lights.json"
@@ -115,6 +116,9 @@ def score_case(case: dict, traces: Path, limits: dict, oracle) -> dict:
     except (lifecycle.FirstErrorLost, shared_script.ExitResultReplaced) as error:
         return {"id": identity, "status": "FAIL", "reason": str(error), "evidence": evidence,
                 "violated_requirement": "ERR-02"}
+    except lifecycle.NewScopeDuringTeardown as error:
+        return {"id": identity, "status": "FAIL", "reason": str(error), "evidence": evidence,
+                "violated_requirement": "LIF-07"}
     except (KeyError, TypeError) as error:
         return {"id": identity, "status": "NOT RUN", "reason": f"Invalid trace fields: {error}",
                 "evidence": evidence}
@@ -133,6 +137,7 @@ def score(bundle: Path) -> dict:
                 "CT-09": FIXTURE, "CT-11": LIGHTS_FIXTURE,
                 "lifecycle": LIFECYCLE_FIXTURE, "lifecycle_faults": LIFECYCLE_FAULTS_FIXTURE,
                 "lifecycle_dispatch": LIFECYCLE_DISPATCH_FIXTURE,
+                "lifecycle_scope": LIFECYCLE_SCOPE_FIXTURE,
                 "external_link": LINK_FIXTURE,
                 "shared_script": SCRIPT_FIXTURE, "script_runtime": SCRIPT_RUNTIME_FIXTURE}
     if "CT-09" not in fixture_digests or not set(fixture_digests) <= set(fixtures):
@@ -184,15 +189,16 @@ def score(bundle: Path) -> dict:
             raise ValueError("composition admission requires the common CT-02 fixture")
         checks_by_scenario["CT-02"].extend(score_case(case, bundle / "traces", limits, composition.check)
                                           for case in read_json(ADMISSION_FIXTURE))
-    for groups, oracle in ((("lifecycle", "lifecycle_faults", "lifecycle_dispatch"), lifecycle.check),
-                           (("external_link",), external_link.check),
-                           (("shared_script",), shared_script.check),
-                           (("script_runtime",), shared_script.check)):
+    lifecycle_groups = ("lifecycle", "lifecycle_faults", "lifecycle_dispatch", "lifecycle_scope")
+    for groups, oracle, check_limits in ((lifecycle_groups, lifecycle.check, manifest["limits"].get("Lifecycle", {})),
+                                         (("external_link",), external_link.check, limits),
+                                         (("shared_script",), shared_script.check, limits),
+                                         (("script_runtime",), shared_script.check, limits)):
         # A bundle opting into the fault fixtures uses the stronger timer-overrun assertion.
         cases = {case["id"]: case for group in groups if group in fixture_digests
                  for case in read_json(fixtures[group])}
         for case in cases.values():
-            check = score_case(case, bundle / "traces", limits, oracle)
+            check = score_case(case, bundle / "traces", check_limits, oracle)
             checks_by_scenario.setdefault(case["scenario"], []).append(check)
             if violation := check.get("violated_requirement"):
                 violations[violation].append(check["id"])
