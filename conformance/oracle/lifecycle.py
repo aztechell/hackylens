@@ -9,6 +9,10 @@ class TimestampRegression(ValueError):
     """An accepted application event regressed in the same instance."""
 
 
+class FirstErrorLost(ValueError):
+    """The stored instance error differs from the primary terminal error."""
+
+
 def check(case: dict, events: list[dict], limits: dict) -> None:
     del limits  # Lifecycle compares the deadline passed to two separate hooks.
     app = None
@@ -22,9 +26,9 @@ def check(case: dict, events: list[dict], limits: dict) -> None:
     for event in events:
         kind = event["event"]
         fields = [kind]
-        if kind in {"prepare", "start", "media", "runtime_close", "wakeup", "timer", "stop"}:
+        if kind in {"prepare", "start", "media", "runtime_close", "wakeup", "timer", "render", "stop"}:
             fields.append(event["app"])
-        if kind in {"prepare", "request_close", "retire", "saved_context"}:
+        if kind in {"prepare", "request_close", "retire", "saved_context", "present"}:
             fields.append(event["outcome"])
         if kind == "saved_context":
             require(event["borrowed"] is False, "a copied context exposed active instance storage")
@@ -37,7 +41,7 @@ def check(case: dict, events: list[dict], limits: dict) -> None:
             app = event["app"]
             sequence = 0
             timestamp = 0
-        if kind in {"media", "runtime_close", "wakeup", "timer", "stop"}:
+        if kind in {"media", "runtime_close", "wakeup", "timer", "render", "stop"}:
             require(event["app"] == app and event["instance"] == instance,
                     "callback belongs to a different instance")
         if kind in {"media", "runtime_close", "wakeup", "timer"}:
@@ -70,6 +74,10 @@ def check(case: dict, events: list[dict], limits: dict) -> None:
                     require(event["now_us"] >= deadline, "retirement was not observed after expiry")
             deadline = None
         if kind == "return":
+            failure = case.get("retained_failure")
+            if failure and event["outcome"] == failure and event["first_error"] != failure:
+                raise FirstErrorLost(f"{event['action']} returned {failure}, but the instance retained "
+                                     f"{event['first_error']}")
             fields.extend(event[name] for name in ("action", "outcome", "active_app", "first_error"))
         observations.append(" ".join(fields))
 

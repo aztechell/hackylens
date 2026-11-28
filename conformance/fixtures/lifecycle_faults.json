@@ -1,0 +1,93 @@
+[
+  {
+    "id": "timer-overrun-unwinds",
+    "scenario": "CT-04",
+    "actions": ["overrun-timer", "open-a", "advance-500", "poll", "poll"],
+    "timer_delays_us": [0],
+    "retained_failure": "deadline",
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success",
+      "timer A", "runtime_close A", "stop A", "retire success",
+      "return poll deadline none deadline", "return poll success none deadline"
+    ]
+  },
+  {
+    "id": "launch-clock-failure-precedes-cleanup",
+    "scenario": "CT-04",
+    "actions": ["retire-fails", "fail-switch-clock", "open-a", "poll"],
+    "retained_failure": "io",
+    "observations": [
+      "prepare A success", "start A", "runtime_close A", "stop A", "retire internal",
+      "return open-a io none io", "return poll success none io"
+    ]
+  },
+  {
+    "id": "timer-start-clock-failure-precedes-cleanup",
+    "scenario": "CT-04",
+    "actions": ["retire-fails", "open-a", "advance-500", "fail-switch-clock", "poll", "poll"],
+    "retained_failure": "io",
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success",
+      "runtime_close A", "stop A", "retire internal",
+      "return poll io none io", "return poll success none io"
+    ]
+  },
+  {
+    "id": "timer-finish-clock-failure-precedes-cleanup",
+    "scenario": "CT-04",
+    "actions": ["retire-fails", "fail-clock-after-timer", "open-a", "advance-500", "poll", "poll"],
+    "timer_delays_us": [0],
+    "retained_failure": "io",
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success", "timer A",
+      "runtime_close A", "stop A", "retire internal",
+      "return poll io none io", "return poll success none io"
+    ]
+  },
+  {
+    "id": "timer-reschedule-overflow-stops-dispatch",
+    "scenario": "CT-04",
+    "actions": ["set-clock-1000000", "open-a", "set-clock-18446744073709551415", "poll", "poll"],
+    "timer_delays_us": [18446744073708550915],
+    "expired_at_stop": true,
+    "expired_at_retire": true,
+    "retained_failure": "limit",
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success", "timer A",
+      "runtime_close A", "stop A", "retire success",
+      "return poll limit none limit", "return poll success none limit"
+    ]
+  },
+  {
+    "id": "close-error-survives-stop-and-retirement-errors",
+    "scenario": "CT-05",
+    "actions": ["close-event-fails", "stop-fails", "retire-deadline", "open-a", "close", "close"],
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success",
+      "runtime_close A", "stop A", "retire deadline",
+      "return close internal none internal", "return close success none internal"
+    ]
+  },
+  {
+    "id": "render-error-precedes-close-and-stop-errors",
+    "scenario": "CT-05",
+    "actions": ["render-fails", "close-event-fails", "stop-fails", "open-a", "poll", "poll"],
+    "retained_failure": "io",
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success", "render A",
+      "runtime_close A", "stop A", "retire success",
+      "return poll io none io", "return poll success none io"
+    ]
+  },
+  {
+    "id": "present-error-precedes-close-and-stop-errors",
+    "scenario": "CT-05",
+    "actions": ["present-fails", "close-event-fails", "stop-fails", "open-a", "poll", "poll"],
+    "retained_failure": "io",
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success", "render A", "present io",
+      "runtime_close A", "stop A", "retire success",
+      "return poll io none io", "return poll success none io"
+    ]
+  }
+]

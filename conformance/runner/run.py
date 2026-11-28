@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SPEC = ROOT / "docs/spec/v0.1"
 FIXTURE = ROOT / "conformance/fixtures/time.json"
 LIFECYCLE_FIXTURE = ROOT / "conformance/fixtures/lifecycle.json"
+LIFECYCLE_FAULTS_FIXTURE = ROOT / "conformance/fixtures/lifecycle_faults.json"
 COMPOSITION_FIXTURE = ROOT / "conformance/fixtures/composition.json"
 LIGHTS_FIXTURE = ROOT / "conformance/fixtures/lights.json"
 LINK_FIXTURE = ROOT / "conformance/fixtures/external_link.json"
@@ -100,7 +101,7 @@ def score_case(case: dict, traces: Path, limits: dict, oracle) -> dict:
     except lifecycle.TimestampRegression as error:
         return {"id": identity, "status": "FAIL", "reason": str(error), "evidence": evidence,
                 "violated_requirement": "LIF-03"}
-    except shared_script.ExitResultReplaced as error:
+    except (lifecycle.FirstErrorLost, shared_script.ExitResultReplaced) as error:
         return {"id": identity, "status": "FAIL", "reason": str(error), "evidence": evidence,
                 "violated_requirement": "ERR-02"}
     except (KeyError, TypeError) as error:
@@ -118,7 +119,8 @@ def score(bundle: Path) -> dict:
         raise ValueError("unsupported manifest or specification version")
     fixture_digests = manifest["fixtures_sha256"]
     fixtures = {"CT-02": COMPOSITION_FIXTURE, "CT-09": FIXTURE, "CT-11": LIGHTS_FIXTURE,
-                "lifecycle": LIFECYCLE_FIXTURE, "external_link": LINK_FIXTURE,
+                "lifecycle": LIFECYCLE_FIXTURE, "lifecycle_faults": LIFECYCLE_FAULTS_FIXTURE,
+                "external_link": LINK_FIXTURE,
                 "shared_script": SCRIPT_FIXTURE, "script_runtime": SCRIPT_RUNTIME_FIXTURE}
     if "CT-09" not in fixture_digests or not set(fixture_digests) <= set(fixtures):
         raise ValueError("manifest must declare CT-09 and may declare supported optional fixtures")
@@ -164,14 +166,18 @@ def score(bundle: Path) -> dict:
         if scenario in fixture_digests:
             checks_by_scenario[scenario] = [score_case(case, bundle / "traces", limits, oracle)
                                            for case in read_json(fixtures[scenario])]
-    for group, oracle in (("lifecycle", lifecycle.check), ("external_link", external_link.check),
-                          ("shared_script", shared_script.check), ("script_runtime", shared_script.check)):
-        if group in fixture_digests:
-            for case in read_json(fixtures[group]):
-                check = score_case(case, bundle / "traces", limits, oracle)
-                checks_by_scenario.setdefault(case["scenario"], []).append(check)
-                if violation := check.get("violated_requirement"):
-                    violations[violation].append(check["id"])
+    for groups, oracle in ((("lifecycle", "lifecycle_faults"), lifecycle.check),
+                           (("external_link",), external_link.check),
+                           (("shared_script",), shared_script.check),
+                           (("script_runtime",), shared_script.check)):
+        # A bundle opting into the fault fixtures uses the stronger timer-overrun assertion.
+        cases = {case["id"]: case for group in groups if group in fixture_digests
+                 for case in read_json(fixtures[group])}
+        for case in cases.values():
+            check = score_case(case, bundle / "traces", limits, oracle)
+            checks_by_scenario.setdefault(case["scenario"], []).append(check)
+            if violation := check.get("violated_requirement"):
+                violations[violation].append(check["id"])
     observed = {identity for scenario, checks in checks_by_scenario.items()
                 if any(check["status"] in {"PASS", "FAIL"} for check in checks)
                 for identity in OBSERVATIONS[scenario]}

@@ -28,7 +28,8 @@ static void sync_runtime_state(hk_app_switch_t *switcher)
 
 static hk_result_t close_active(
     hk_app_switch_t *switcher,
-    hk_app_stop_reason_t reason)
+    hk_app_stop_reason_t reason,
+    hk_result_t cause)
 {
     const hk_app_t *app = switcher->active;
     hk_result_t first = HK_OK;
@@ -36,7 +37,7 @@ static hk_result_t close_active(
     if(!app)
         return HK_OK;
     reason = normalized_reason(reason);
-    first = hk_app_runtime_stop(&switcher->runtime, reason);
+    first = hk_app_runtime_stop_with_result(&switcher->runtime, reason, cause);
     switcher->active = NULL;
     switcher->next_tick_us = 0U;
     switcher->pending_input_valid = 0U;
@@ -80,7 +81,7 @@ hk_result_t hk_app_switch_open(
     switcher->transition_active = 1U;
     if(switcher->active)
     {
-        result = close_active(switcher, HK_APP_STOP_SWITCH);
+        result = close_active(switcher, HK_APP_STOP_SWITCH, HK_OK);
         if(result != HK_OK)
         {
             switcher->transition_active = 0U;
@@ -92,20 +93,18 @@ hk_result_t hk_app_switch_open(
     switcher->pending_close = 0U;
     switcher->pending_input_valid = 0U;
     switcher->active = app;
-        result = hk_app_runtime_launch(&switcher->runtime, app);
-        if(result == HK_OK)
-        {
-            result = switcher->ops.now_us(switcher->ops.user, &now_us);
-            if(result == HK_OK &&
-               now_us <= UINT64_MAX - app->limits.tick_interval_us)
-                switcher->next_tick_us =
-                    now_us + app->limits.tick_interval_us;
-            else if(result == HK_OK)
-                result = HK_ERR_LIMIT;
-            if(result != HK_OK)
-                (void)hk_app_runtime_stop(
-                    &switcher->runtime, HK_APP_STOP_DEADLINE);
-        }
+    result = hk_app_runtime_launch(&switcher->runtime, app);
+    if(result == HK_OK)
+    {
+        result = switcher->ops.now_us(switcher->ops.user, &now_us);
+        if(result == HK_OK && now_us <= UINT64_MAX - app->limits.tick_interval_us)
+            switcher->next_tick_us = now_us + app->limits.tick_interval_us;
+        else if(result == HK_OK)
+            result = HK_ERR_LIMIT;
+        if(result != HK_OK)
+            (void)hk_app_runtime_stop_with_result(
+                &switcher->runtime, HK_APP_STOP_DEADLINE, result);
+    }
     switcher->opening = 0U;
     switcher->transition_active = 0U;
     sync_runtime_state(switcher);
@@ -119,7 +118,7 @@ hk_result_t hk_app_switch_open(
         hk_app_stop_reason_t reason = switcher->pending_close_reason;
 
         switcher->pending_close = 0U;
-        result = close_active(switcher, reason);
+        result = close_active(switcher, reason, HK_OK);
         return result == HK_OK ? HK_ERR_CANCELLED : result;
     }
     if(switcher->pending_input_valid && has_active(switcher))
@@ -135,9 +134,10 @@ hk_result_t hk_app_switch_open(
     return HK_OK;
 }
 
-hk_result_t hk_app_switch_close(
+static hk_result_t close_with_result(
     hk_app_switch_t *switcher,
-    hk_app_stop_reason_t reason)
+    hk_app_stop_reason_t reason,
+    hk_result_t cause)
 {
     if(!switcher)
         return HK_ERR_INVALID_ARGUMENT;
@@ -155,10 +155,17 @@ hk_result_t hk_app_switch_close(
     }
     switcher->transition_active = 1U;
     {
-        hk_result_t result = close_active(switcher, reason);
+        hk_result_t result = close_active(switcher, reason, cause);
         switcher->transition_active = 0U;
         return result;
     }
+}
+
+hk_result_t hk_app_switch_close(
+    hk_app_switch_t *switcher,
+    hk_app_stop_reason_t reason)
+{
+    return close_with_result(switcher, reason, HK_OK);
 }
 
 static hk_result_t dispatch_event(
@@ -238,22 +245,13 @@ hk_result_t hk_app_switch_wakeup(
     return dispatch_event(switcher, &event);
 }
 
-static hk_result_t deadline_failure(
+static hk_result_t close_on_failure(
     hk_app_switch_t *switcher,
+    hk_app_stop_reason_t reason,
     hk_result_t result)
 {
-    hk_result_t stop_result =
-        hk_app_switch_close(switcher, HK_APP_STOP_DEADLINE);
-    return result != HK_OK ? result : stop_result;
-}
-
-static hk_result_t callback_failure(
-    hk_app_switch_t *switcher,
-    hk_result_t result)
-{
-    hk_result_t stop_result =
-        hk_app_switch_close(switcher, HK_APP_STOP_CALLBACK_FAILED);
-    return result != HK_OK ? result : stop_result;
+    (void)close_with_result(switcher, reason, result);
+    return result;
 }
 
 static hk_result_t poll_tick(hk_app_switch_t *switcher, uint64_t now_us)
@@ -267,7 +265,7 @@ static hk_result_t poll_tick(hk_app_switch_t *switcher, uint64_t now_us)
         return HK_OK;
     result = switcher->ops.now_us(switcher->ops.user, &started_us);
     if(result != HK_OK)
-        return deadline_failure(switcher, result);
+        return close_on_failure(switcher, HK_APP_STOP_DEADLINE, result);
     event.kind = HK_APP_EVENT_TIMER;
     event.timestamp_us = started_us;
     event.data.timer.scheduled_us = switcher->next_tick_us;
@@ -277,12 +275,12 @@ static hk_result_t poll_tick(hk_app_switch_t *switcher, uint64_t now_us)
         return result;
     result = switcher->ops.now_us(switcher->ops.user, &finished_us);
     if(result != HK_OK)
-        return deadline_failure(switcher, result);
+        return close_on_failure(switcher, HK_APP_STOP_DEADLINE, result);
     if(finished_us < started_us ||
        finished_us - started_us > switcher->active->limits.tick_budget_us)
-        return deadline_failure(switcher, HK_ERR_DEADLINE_EXCEEDED);
+        return close_on_failure(switcher, HK_APP_STOP_DEADLINE, HK_ERR_DEADLINE_EXCEEDED);
     if(started_us > UINT64_MAX - switcher->active->limits.tick_interval_us)
-        return deadline_failure(switcher, HK_ERR_LIMIT);
+        return close_on_failure(switcher, HK_APP_STOP_DEADLINE, HK_ERR_LIMIT);
     switcher->next_tick_us =
         started_us + switcher->active->limits.tick_interval_us;
     return HK_OK;
@@ -310,7 +308,7 @@ static hk_result_t poll_render(hk_app_switch_t *switcher)
         return HK_OK;
     }
     if(result != HK_OK)
-        return callback_failure(switcher, result);
+        return close_on_failure(switcher, HK_APP_STOP_CALLBACK_FAILED, result);
     count = hk_app_runtime_invalidations(
         &switcher->runtime, &regions, &full);
     if(full)
@@ -322,7 +320,7 @@ static hk_result_t poll_render(hk_app_switch_t *switcher)
     {
         (void)switcher->ops.render_abort(switcher->ops.user);
         hk_app_surface_private_invalidate(&switcher->surface);
-        return callback_failure(switcher, result);
+        return close_on_failure(switcher, HK_APP_STOP_CALLBACK_FAILED, result);
     }
     result = switcher->runtime_ops.deadline_after_us(
         switcher->runtime_ops.user,
@@ -336,7 +334,7 @@ static hk_result_t poll_render(hk_app_switch_t *switcher)
     {
         (void)switcher->ops.render_abort(switcher->ops.user);
         hk_app_surface_private_invalidate(&switcher->surface);
-        return deadline_failure(switcher, result);
+        return close_on_failure(switcher, HK_APP_STOP_DEADLINE, result);
     }
     hk_app_runtime_render_committed(&switcher->runtime);
     result = hk_app_runtime_render(
@@ -354,8 +352,8 @@ static hk_result_t poll_render(hk_app_switch_t *switcher)
     {
         (void)switcher->ops.render_abort(switcher->ops.user);
         hk_app_surface_private_invalidate(&switcher->surface);
-        return deadline_failure(
-            switcher,
+        return close_on_failure(
+            switcher, HK_APP_STOP_DEADLINE,
             result != HK_OK ? result : HK_ERR_DEADLINE_EXCEEDED);
     }
     result = switcher->surface.invalidated
@@ -366,7 +364,7 @@ static hk_result_t poll_render(hk_app_switch_t *switcher)
     if(result != HK_OK)
     {
         (void)switcher->ops.render_abort(switcher->ops.user);
-        return callback_failure(switcher, result);
+        return close_on_failure(switcher, HK_APP_STOP_CALLBACK_FAILED, result);
     }
     return HK_OK;
 }

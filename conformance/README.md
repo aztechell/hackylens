@@ -64,7 +64,13 @@ expected registry and admission observations. The
 [lifecycle fixtures](fixtures/lifecycle.json), [Lights fixtures](fixtures/lights.json),
 [External Link fixtures](fixtures/external_link.json), [Shared Script fixtures](fixtures/shared_script.json)
 and [script runtime fixtures](fixtures/script_runtime.json) list actions and
-required external observations. The repeated Shared Script case checks that
+required external observations. The K210 collector also opts into the
+[lifecycle fault fixtures](fixtures/lifecycle_faults.json). They exercise
+timer clock faults, cadence overflow, and render and presentation errors.
+The extended timer-overrun case also checks the runtime's retained error.
+Archived bundles select their fixtures by the manifest fingerprints.
+
+The repeated Shared Script case checks that
 one pending request blocks another and that both script-owned light channels
 can be reclaimed after each of 32 cycles. An adapter for
 another implementation can emit the same events and use the scorer with its

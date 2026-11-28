@@ -23,6 +23,7 @@ LINK_PROVIDER_SOURCE = ROOT / "platforms/k210/capabilities/external_link_adapter
 SCRIPT_BRIDGE_SOURCE = ROOT / "firmware/src/adapters/micropython/micropython_capability_bridge.c"
 FIXTURE = ROOT / "conformance/fixtures/time.json"
 LIFECYCLE_FIXTURE = ROOT / "conformance/fixtures/lifecycle.json"
+LIFECYCLE_FAULTS_FIXTURE = ROOT / "conformance/fixtures/lifecycle_faults.json"
 LIGHTS_FIXTURE = ROOT / "conformance/fixtures/lights.json"
 LINK_FIXTURE = ROOT / "conformance/fixtures/external_link.json"
 SCRIPT_FIXTURE = ROOT / "conformance/fixtures/shared_script.json"
@@ -131,9 +132,10 @@ def collect(destination: Path, *, time_only: bool = False,
                         ROOT / "sdk/include", ROOT / "tests")
             runtime_inputs = {name: source_overrides.get(ROOT / name, ROOT / name) for name in LIFECYCLE_SOURCES}
             compile_trace(compiler, flags, runtime_executable, includes, runtime_inputs.values())
-            lifecycle = json.loads(LIFECYCLE_FIXTURE.read_text(encoding="utf-8"))
-            run_cases(runtime_executable, lifecycle, lambda case: case["actions"], trace_dir)
-            fixtures["lifecycle"] = sha256(LIFECYCLE_FIXTURE)
+            for fixture in (LIFECYCLE_FIXTURE, LIFECYCLE_FAULTS_FIXTURE):
+                lifecycle = json.loads(fixture.read_text(encoding="utf-8"))
+                run_cases(runtime_executable, lifecycle, lambda case: case["actions"], trace_dir)
+                fixtures[fixture.stem] = sha256(fixture)
             inputs.update(runtime_inputs)
             inputs.update({name: ROOT / name for name in (
                 "firmware/src/app_runtime/runtime_private.h", "firmware/src/app_runtime/switch.h",

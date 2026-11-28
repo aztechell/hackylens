@@ -10,6 +10,8 @@ static hk_app_switch_t *switcher;
 static hk_result_t (*prepare_next)(void *, const hk_app_t *);
 static hk_result_t (*cleanup_next)(void *, hk_deadline_t);
 static hk_result_t (*deadline_next)(void *, uint64_t, hk_deadline_t *);
+static hk_result_t (*switch_clock_next)(void *, uint64_t *);
+static hk_result_t (*present_next)(void *, hk_deadline_t);
 static hk_app_wakeup_token_t saved_wakeup;
 static hk_app_context_t saved_context;
 static int fail_start;
@@ -19,6 +21,12 @@ static int timer_overrun;
 static int fail_deadline;
 static int stop_overrun;
 static int probe_saved_context;
+static int fail_switch_clock;
+static int fail_clock_after_timer;
+static int fail_close_event;
+static int fail_stop;
+static int fail_render;
+static int fail_present;
 static _Alignas(HK_APP_STATE_ALIGNMENT) uint8_t state[16];
 
 static const char *outcome(hk_result_t result)
@@ -34,6 +42,7 @@ static const char *outcome(hk_result_t result)
     case HK_ERR_IO: return "io";
     case HK_ERR_INTERNAL: return "internal";
     case HK_ERR_DEADLINE_EXCEEDED: return "deadline";
+    case HK_ERR_LIMIT: return "limit";
     default: return "unexpected_result";
     }
 }
@@ -58,6 +67,23 @@ static hk_result_t cleanup(void *user, hk_deadline_t deadline)
 static hk_result_t create_deadline(void *user, uint64_t budget, hk_deadline_t *deadline)
 {
     return fail_deadline ? HK_ERR_INTERNAL : deadline_next(user, budget, deadline);
+}
+
+static hk_result_t read_switch_clock(void *user, uint64_t *now)
+{
+    if(fail_switch_clock)
+    {
+        fail_switch_clock = 0;
+        return HK_ERR_IO;
+    }
+    return switch_clock_next(user, now);
+}
+
+static hk_result_t present(void *user, hk_deadline_t deadline)
+{
+    hk_result_t result = fail_present ? HK_ERR_IO : present_next(user, deadline);
+    printf("{\"event\":\"present\",\"outcome\":\"%s\"}\n", outcome(result));
+    return result;
 }
 
 static hk_result_t start(const hk_app_context_t *context)
@@ -105,8 +131,12 @@ static hk_result_t event(const hk_app_context_t *context, const hk_app_event_t *
         printf(",\"scheduled_us\":%" PRIu64 ",\"observed_us\":%" PRIu64,
                input->data.timer.scheduled_us, input->data.timer.now_us);
     puts("}");
+    if(fail_clock_after_timer && input->kind == HK_APP_EVENT_TIMER)
+        fail_switch_clock = 1;
     if(timer_overrun && input->kind == HK_APP_EVENT_TIMER)
         return hk_app_runtime_host_advance_us(&host, 101);
+    if(fail_close_event && input->kind == HK_APP_EVENT_RUNTIME_CLOSE)
+        return HK_ERR_INTERNAL;
     if(input->kind == HK_APP_EVENT_MEDIA)
     {
         if(probe_saved_context)
@@ -127,6 +157,16 @@ static hk_result_t event(const hk_app_context_t *context, const hk_app_event_t *
     return fail_event && input->kind == HK_APP_EVENT_MEDIA ? HK_ERR_IO : HK_OK;
 }
 
+static hk_result_t render(const hk_app_context_t *context, hk_app_surface_t *surface)
+{
+    const char *app;
+    uint32_t identity;
+    if(hk_app_context_identity(context, &app, &identity) != HK_OK)
+        return HK_ERR_INTERNAL;
+    printf("{\"event\":\"render\",\"app\":\"%s\",\"instance\":%" PRIu32 "}\n", app, identity);
+    return fail_render ? HK_ERR_IO : hk_app_surface_invalidate(surface, NULL);
+}
+
 static hk_result_t stop(const hk_app_context_t *context)
 {
     const char *app;
@@ -144,7 +184,7 @@ static hk_result_t stop(const hk_app_context_t *context)
             return HK_ERR_INTERNAL;
         return HK_ERR_IO;
     }
-    return HK_OK;
+    return fail_stop ? HK_ERR_LIMIT : HK_OK;
 }
 
 static const hk_app_v2_entry_t entry = {
@@ -156,6 +196,7 @@ int main(int argc, char **argv)
 {
     hk_app_t app_a;
     hk_app_t app_b;
+    hk_app_v2_entry_t running_entry = entry;
     if(hk_app_runtime_host_init(&host) != HK_OK)
         return 2;
     switcher = hk_app_runtime_host_switch(&host);
@@ -166,7 +207,11 @@ int main(int argc, char **argv)
     runtime->ops.prepare = prepare;
     runtime->ops.cleanup = cleanup;
     runtime->ops.deadline_after_us = create_deadline;
-    hk_app_runtime_host_fill_app(&app_a, "A", &entry, sizeof(state));
+    switch_clock_next = switcher->ops.now_us;
+    switcher->ops.now_us = read_switch_clock;
+    present_next = switcher->ops.render_present;
+    switcher->ops.render_present = present;
+    hk_app_runtime_host_fill_app(&app_a, "A", &running_entry, sizeof(state));
     hk_app_runtime_host_fill_app(&app_b, "B", &entry, sizeof(state));
     memset(state, 0xa5, sizeof(state));
 
@@ -184,6 +229,11 @@ int main(int argc, char **argv)
             hk_app_runtime_host_fail_cleanup(&host, HK_ERR_INTERNAL);
             continue;
         }
+        if(strcmp(action, "retire-deadline") == 0)
+        {
+            hk_app_runtime_host_fail_cleanup(&host, HK_ERR_DEADLINE_EXCEEDED);
+            continue;
+        }
         if(strcmp(action, "start-fails") == 0)
         {
             fail_start = 1;
@@ -192,6 +242,33 @@ int main(int argc, char **argv)
         if(strcmp(action, "event-fails") == 0)
         {
             fail_event = 1;
+            continue;
+        }
+        if(strcmp(action, "close-event-fails") == 0)
+        {
+            fail_close_event = 1;
+            continue;
+        }
+        if(strcmp(action, "stop-fails") == 0)
+        {
+            fail_stop = 1;
+            continue;
+        }
+        if(strcmp(action, "render-fails") == 0 || strcmp(action, "present-fails") == 0)
+        {
+            running_entry.render = render;
+            fail_render = strcmp(action, "render-fails") == 0;
+            fail_present = !fail_render;
+            continue;
+        }
+        if(strcmp(action, "fail-switch-clock") == 0)
+        {
+            fail_switch_clock = 1;
+            continue;
+        }
+        if(strcmp(action, "fail-clock-after-timer") == 0)
+        {
+            fail_clock_after_timer = 1;
             continue;
         }
         if(strcmp(action, "close-during-start") == 0)
@@ -228,6 +305,12 @@ int main(int argc, char **argv)
         if(strncmp(action, "advance-", 8) == 0)
         {
             if(hk_app_runtime_host_advance_us(&host, strtoumax(action + 8, NULL, 10)) != HK_OK)
+                return 2;
+            continue;
+        }
+        if(strncmp(action, "set-clock-", 10) == 0)
+        {
+            if(hk_app_runtime_host_set_now_us(&host, strtoumax(action + 10, NULL, 10)) != HK_OK)
                 return 2;
             continue;
         }

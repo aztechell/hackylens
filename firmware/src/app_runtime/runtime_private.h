@@ -113,6 +113,10 @@ hk_result_t hk_app_runtime_launch(
 hk_result_t hk_app_runtime_stop(
     hk_app_runtime_t *runtime,
     hk_app_stop_reason_t reason);
+hk_result_t hk_app_runtime_stop_with_result(
+    hk_app_runtime_t *runtime,
+    hk_app_stop_reason_t reason,
+    hk_result_t result);
 hk_result_t hk_app_runtime_event(
     hk_app_runtime_t *runtime,
     const hk_app_event_t *event);

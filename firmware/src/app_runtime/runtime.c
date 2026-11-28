@@ -322,6 +322,14 @@ hk_result_t hk_app_runtime_stop(
     hk_app_runtime_t *runtime,
     hk_app_stop_reason_t reason)
 {
+    return hk_app_runtime_stop_with_result(runtime, reason, HK_OK);
+}
+
+hk_result_t hk_app_runtime_stop_with_result(
+    hk_app_runtime_t *runtime,
+    hk_app_stop_reason_t reason,
+    hk_result_t result)
+{
     if(!runtime)
         return HK_ERR_INVALID_ARGUMENT;
     if(runtime->callback_active || runtime->teardown_started)
@@ -330,6 +338,7 @@ hk_result_t hk_app_runtime_stop(
         return HK_OK;
     if(runtime->state != HK_APP_RUNTIME_RUNNING || !runtime->descriptor)
         return HK_ERR_INVALID_STATE;
+    retain_error(runtime, result);
     return terminate_running(runtime, reason);
 }
 
