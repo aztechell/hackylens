@@ -1,0 +1,81 @@
+[
+  {
+    "id": "back-and-running-close-order",
+    "scenario": "CT-03",
+    "actions": ["open-a", "send-back-1", "advance-500", "poll", "close-on-back", "send-back-2", "send-back-3", "poll"],
+    "check_timestamps": true,
+    "timer_delays_us": [0],
+    "back_sequences": [1, 2],
+    "close_reasons": [0],
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success",
+      "back A", "input_result 1", "return send-back-1 success A success",
+      "timer A", "return poll success A success",
+      "back A", "app_close_request event success", "callback_exit success",
+      "runtime_close A", "stop A", "retire success", "input_result 1", "return send-back-2 success none success",
+      "input_result 0", "return send-back-3 success none success", "return poll success none success"
+    ]
+  },
+  {
+    "id": "app-close-requires-successful-running-callback",
+    "scenario": "CT-03",
+    "actions": ["probe-close-phases", "open-a", "probe-close-outside-callback", "fail-after-close-on-back", "send-back-1", "send-back-2"],
+    "check_timestamps": true,
+    "back_sequences": [1],
+    "close_reasons": [4],
+    "observations": [
+      "prepare A success", "start A", "app_close_request start invalid_state", "return open-a success A success",
+      "app_close_request outside wrong_context",
+      "back A", "app_close_request event success", "callback_exit io",
+      "runtime_close A", "app_close_request notification invalid_state",
+      "stop A", "app_close_request stop invalid_state", "retire success",
+      "input_result 1", "return send-back-1 io none io",
+      "input_result 0", "return send-back-2 success none io"
+    ]
+  },
+  {
+    "id": "startup-input-retains-only-latest-back",
+    "scenario": "CT-03",
+    "actions": ["back-during-start", "open-a", "close"],
+    "check_timestamps": true,
+    "back_sequences": [13],
+    "close_reasons": [6],
+    "observations": [
+      "prepare A success", "start A",
+      "input_result 1", "input_result 1", "input_result 1",
+      "back A", "return open-a success A success",
+      "runtime_close A", "stop A", "retire success", "return close success none success"
+    ]
+  },
+  {
+    "id": "startup-close-retires-before-pending-back",
+    "scenario": "CT-03",
+    "actions": ["back-during-start", "close-during-start", "open-a", "send-back-14"],
+    "check_timestamps": true,
+    "back_sequences": [],
+    "close_reasons": [6],
+    "observations": [
+      "prepare A success", "start A",
+      "input_result 1", "input_result 1", "input_result 1", "request_close pending",
+      "runtime_close A", "stop A", "retire success", "return open-a cancelled none success",
+      "input_result 0", "return send-back-14 success none success"
+    ]
+  },
+  {
+    "id": "event-sequence-exhaustion-keeps-terminal-notification",
+    "scenario": "CT-03",
+    "actions": ["open-a", "near-event-sequence-limit", "send-back-1", "send-back-2", "close", "open-b", "send-back-3", "close"],
+    "check_timestamps": true,
+    "back_sequences": [1, 3],
+    "close_reasons": [6, 6],
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success",
+      "back A", "input_result 1", "return send-back-1 success A success",
+      "runtime_close A", "stop A", "retire success",
+      "input_result 1", "return send-back-2 limit none limit", "return close success none limit",
+      "prepare B success", "start B", "return open-b success B success",
+      "back B", "input_result 1", "return send-back-3 success B success",
+      "runtime_close B", "stop B", "retire success", "return close success none success"
+    ]
+  }
+]

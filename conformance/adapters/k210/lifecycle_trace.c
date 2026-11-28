@@ -16,6 +16,7 @@ static hk_result_t (*present_next)(void *, hk_deadline_t);
 static hk_app_wakeup_token_t saved_wakeup;
 static hk_app_wakeup_token_t prior_wakeup;
 static hk_app_context_t saved_context;
+static const hk_app_context_t *active_context;
 static int fail_start;
 static int fail_event;
 static int close_during_start;
@@ -31,6 +32,10 @@ static int fail_close_event;
 static int fail_stop;
 static int fail_render;
 static int fail_present;
+static int back_during_start;
+static int close_on_back;
+static int probe_close_phases;
+static int fail_after_close_request;
 static _Alignas(HK_APP_STATE_ALIGNMENT) uint8_t state[16];
 
 static const char *outcome(hk_result_t result)
@@ -43,6 +48,7 @@ static const char *outcome(hk_result_t result)
     case HK_ERR_CANCELLED: return "cancelled";
     case HK_ERR_STALE_HANDLE: return "stale";
     case HK_ERR_INVALID_STATE: return "invalid_state";
+    case HK_ERR_WRONG_CONTEXT: return "wrong_context";
     case HK_ERR_BUSY: return "busy";
     case HK_ERR_IO: return "io";
     case HK_ERR_INTERNAL: return "internal";
@@ -94,6 +100,25 @@ static hk_result_t present(void *user, hk_deadline_t deadline)
     return result;
 }
 
+static hk_result_t send_back(uint64_t sequence)
+{
+    hk_input_event_t input = {
+        .sequence = sequence, .timestamp_us = hk_app_runtime_host_now_us(&host),
+        .state = HK_INPUT_BUTTON_BACK, .changed = HK_INPUT_BUTTON_BACK,
+        .pressed = HK_INPUT_BUTTON_BACK,
+    };
+    uint8_t consumed;
+    hk_result_t result = hk_app_switch_input(switcher, &input, &consumed);
+    printf("{\"event\":\"input_result\",\"consumed\":%u}\n", (unsigned)consumed);
+    return result;
+}
+
+static void request_app_close(const hk_app_context_t *context, const char *phase)
+{
+    printf("{\"event\":\"app_close_request\",\"phase\":\"%s\",\"outcome\":\"%s\"}\n",
+           phase, outcome(hk_app_context_request_close(context)));
+}
+
 static hk_result_t start(const hk_app_context_t *context)
 {
     const char *app;
@@ -109,7 +134,16 @@ static hk_result_t start(const hk_app_context_t *context)
     memset(storage, 0xa5, size);
     printf("{\"event\":\"start\",\"app\":\"%s\",\"instance\":%" PRIu32
            ",\"state_nonzero_bytes\":%u}\n", app, identity, nonzero_bytes);
+    active_context = context;
     scope_trace_claim(context);
+    if(probe_close_phases)
+        request_app_close(context, "start");
+    if(back_during_start)
+    {
+        for(uint64_t sequence = 11; sequence <= 13; ++sequence)
+            if(send_back(sequence) != HK_OK)
+                return HK_ERR_INTERNAL;
+    }
     if(close_during_start)
     {
         hk_result_t result = hk_app_switch_close(switcher, HK_APP_STOP_FORCED);
@@ -139,6 +173,8 @@ static hk_result_t event(const hk_app_context_t *context, const hk_app_event_t *
         kind = "wakeup";
     else if(input->kind == HK_APP_EVENT_TIMER)
         kind = "timer";
+    else if(input->kind == HK_APP_EVENT_INPUT && input->data.input.pressed == HK_INPUT_BUTTON_BACK)
+        kind = "back";
     printf("{\"event\":\"%s\",\"app\":\"%s\",\"instance\":%" PRIu32
            ",\"sequence\":%" PRIu64 ",\"timestamp_us\":%" PRIu64,
            kind, app, identity, input->sequence, input->timestamp_us);
@@ -147,15 +183,31 @@ static hk_result_t event(const hk_app_context_t *context, const hk_app_event_t *
                input->data.timer.scheduled_us, input->data.timer.now_us);
     if(input->kind == HK_APP_EVENT_WAKEUP)
         printf(",\"value\":%" PRIu32, input->data.wakeup.token.value);
+    if(input->kind == HK_APP_EVENT_INPUT)
+        printf(",\"input_sequence\":%" PRIu64, input->data.input.sequence);
+    if(input->kind == HK_APP_EVENT_RUNTIME_CLOSE)
+        printf(",\"reason\":%u", (unsigned)input->data.close.reason);
     puts("}");
     if(fail_clock_after_timer && input->kind == HK_APP_EVENT_TIMER)
         fail_switch_clock = 1;
     if(timer_overrun && input->kind == HK_APP_EVENT_TIMER)
         return hk_app_runtime_host_advance_us(&host, 101);
     if(input->kind == HK_APP_EVENT_RUNTIME_CLOSE)
+    {
         scope_trace_probe(context, "notification");
+        if(probe_close_phases)
+            request_app_close(context, "notification");
+    }
     if(fail_close_event && input->kind == HK_APP_EVENT_RUNTIME_CLOSE)
         return HK_ERR_INTERNAL;
+    if(close_on_back && input->kind == HK_APP_EVENT_INPUT)
+    {
+        close_on_back = 0;
+        request_app_close(context, "event");
+        hk_result_t result = fail_after_close_request ? HK_ERR_IO : HK_OK;
+        printf("{\"event\":\"callback_exit\",\"outcome\":\"%s\"}\n", outcome(result));
+        return result;
+    }
     if(input->kind == HK_APP_EVENT_MEDIA)
     {
         if(close_during_media)
@@ -203,6 +255,8 @@ static hk_result_t stop(const hk_app_context_t *context)
            ",\"deadline_us\":%" PRIu64 ",\"now_us\":%" PRIu64 "}\n",
            app, identity, deadline.at_us, hk_app_runtime_host_now_us(&host));
     scope_trace_probe(context, "stop");
+    if(probe_close_phases)
+        request_app_close(context, "stop");
     if(stop_overrun)
     {
         if(hk_app_runtime_host_advance_us(&host, HK_APP_RUNTIME_HOST_TEARDOWN_BUDGET_US + 1) != HK_OK)
@@ -324,6 +378,32 @@ int main(int argc, char **argv)
             close_during_start = 1;
             continue;
         }
+        if(strcmp(action, "back-during-start") == 0)
+        {
+            back_during_start = 1;
+            continue;
+        }
+        if(strcmp(action, "probe-close-phases") == 0)
+        {
+            probe_close_phases = 1;
+            continue;
+        }
+        if(strcmp(action, "close-on-back") == 0 || strcmp(action, "fail-after-close-on-back") == 0)
+        {
+            close_on_back = 1;
+            fail_after_close_request = strcmp(action, "fail-after-close-on-back") == 0;
+            continue;
+        }
+        if(strcmp(action, "probe-close-outside-callback") == 0)
+        {
+            request_app_close(active_context, "outside");
+            continue;
+        }
+        if(strcmp(action, "near-event-sequence-limit") == 0)
+        {
+            runtime->event_sequence = UINT64_MAX - 2U;
+            continue;
+        }
         if(strcmp(action, "media-during-start") == 0)
         {
             media_during_start = 1;
@@ -396,6 +476,8 @@ int main(int argc, char **argv)
             result = hk_app_switch_media(switcher, HK_APP_MEDIA_INSERTED, 1,
                                          hk_app_runtime_host_now_us(&host));
         }
+        else if(strncmp(action, "send-back-", 10) == 0)
+            result = send_back(strtoumax(action + 10, NULL, 10));
         else if(strcmp(action, "send-wakeup") == 0)
             result = hk_app_switch_wakeup(switcher, saved_wakeup,
                                           hk_app_runtime_host_now_us(&host));

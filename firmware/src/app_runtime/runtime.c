@@ -400,22 +400,26 @@ hk_result_t hk_app_runtime_event(
         if(result != HK_OK)
             return result;
     }
+    /* Reserve the final sequence number for the terminal notification. */
+    if(runtime->event_sequence == UINT64_MAX - 1U)
+    {
+        retain_error(runtime, HK_ERR_LIMIT);
+        return terminate_running(runtime, HK_APP_STOP_FORCED);
+    }
     result = enter_callback(runtime);
     if(result != HK_OK)
         return result;
     if(wakeup_index < HK_APP_MAX_PENDING_WAKEUPS)
         runtime->pending_wakeups[wakeup_index] = (hk_app_pending_wakeup_t){0};
-    if(event->timestamp_us < runtime->last_event_timestamp_us)
-    {
-        ordered_event = *event;
-        ordered_event.struct_size = sizeof(ordered_event);
+    ordered_event = *event;
+    ordered_event.struct_size = sizeof(ordered_event);
+    ordered_event.sequence = ++runtime->event_sequence;
+    if(ordered_event.timestamp_us < runtime->last_event_timestamp_us)
         ordered_event.timestamp_us = runtime->last_event_timestamp_us;
-        event = &ordered_event;
-    }
-    runtime->last_event_timestamp_us = event->timestamp_us;
+    runtime->last_event_timestamp_us = ordered_event.timestamp_us;
     runtime->stage = HK_APP_STAGE_RUNNING;
     return dispatch_result(
-        runtime, runtime->descriptor->entry->event(&runtime->context, event));
+        runtime, runtime->descriptor->entry->event(&runtime->context, &ordered_event));
 }
 
 hk_result_t hk_app_runtime_render(

@@ -9,6 +9,11 @@ from conformance.mutations import experiment
 
 
 MUTATIONS = {
+    "allow-event-sequence-wrap": (
+        "if(runtime->event_sequence == UINT64_MAX - 1U)",
+        "if(0U && runtime->event_sequence == UINT64_MAX - 1U)",
+        {"event-sequence-exhaustion-keeps-terminal-notification"},
+    ),
     "accept-claim-in-close-notification": (
         "return runtime->teardown_started || runtime->stage == HK_APP_STAGE_CLOSING;",
         "return runtime->teardown_started;",

@@ -103,7 +103,10 @@ kinds: Input, SD/media change, timer, runtime close, and app-private wakeup.
 There is no heap-backed event object and no App Runtime queue. Dispatch is
 synchronous on the existing firmware loop. Every accepted event in one app
 generation has a non-zero, strictly increasing runtime sequence; the sequence
-restarts only for a newly launched generation.
+restarts only for a newly launched generation. The final sequence is reserved
+for runtime-close. If dispatch would use the reserved sequence, the runtime
+returns `HK_ERR_LIMIT` and retires the current instance with one terminal
+notification.
 
 Input events copy the existing `hk_input_event_t` produced by the one composed
 Input Capability provider, including provider sequence, monotonic timestamp,

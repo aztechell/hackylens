@@ -29,14 +29,21 @@ def check(case: dict, events: list[dict], limits: dict) -> None:
     acquired = set()
     created_deadline = None
     wakeup_values = []
+    back_sequences = []
+    close_reasons = []
     wakeup_fixture = "wakeup_values" in case
     for event in events:
         kind = event["event"]
         fields = [kind]
-        if kind in {"prepare", "start", "media", "runtime_close", "wakeup", "timer", "render", "stop"}:
+        if kind in {"prepare", "start", "back", "media", "runtime_close", "wakeup", "timer", "render", "stop"}:
             fields.append(event["app"])
-        if kind in {"prepare", "request_close", "retire", "saved_context", "present"}:
+        if kind in {"prepare", "request_close", "retire", "saved_context", "present", "callback_exit"}:
             fields.append(event["outcome"])
+        if kind == "app_close_request":
+            fields.extend((event["phase"], event["outcome"]))
+        if kind == "input_result":
+            require(event["consumed"] in (0, 1), "invalid input consumption flag")
+            fields.append(str(event["consumed"]))
         if kind == "nested_dispatch":
             fields.extend((event["action"], event["outcome"]))
         if kind == "scope_claim":
@@ -78,11 +85,11 @@ def check(case: dict, events: list[dict], limits: dict) -> None:
             app = event["app"]
             sequence = 0
             timestamp = 0
-        if kind in {"media", "runtime_close", "wakeup", "timer", "render", "stop"}:
+        if kind in {"back", "media", "runtime_close", "wakeup", "timer", "render", "stop"}:
             require(event["app"] == app and event["instance"] == instance,
                     "callback belongs to a different instance")
-        if kind in {"media", "runtime_close", "wakeup", "timer"}:
-            require(uint(event["sequence"]) and event["sequence"] > sequence,
+        if kind in {"back", "media", "runtime_close", "wakeup", "timer"}:
+            require(uint(event["sequence"]) and sequence < event["sequence"] < 2**64,
                     "accepted event sequence did not increase")
             event_time = event["timestamp_us"]
             require(uint(event_time), "invalid monotonic timestamp")
@@ -91,6 +98,10 @@ def check(case: dict, events: list[dict], limits: dict) -> None:
                     f"{kind} timestamp {event_time} preceded prior event {timestamp} in instance {instance}"
                 )
             sequence, timestamp = event["sequence"], event_time
+        if kind == "back":
+            back_sequences.append(event["input_sequence"])
+        if kind == "runtime_close" and "close_reasons" in case:
+            close_reasons.append(event["reason"])
         if kind == "wakeup" and wakeup_fixture:
             wakeup_values.append(event["value"])
         if kind == "timer":
@@ -134,3 +145,7 @@ def check(case: dict, events: list[dict], limits: dict) -> None:
             f"observed timer delays {timer_delays}, expected {case.get('timer_delays_us', [])}")
     if wakeup_fixture:
         require(wakeup_values == case["wakeup_values"], "wakeup callback values differ from the issued operations")
+    if "back_sequences" in case:
+        require(back_sequences == case["back_sequences"], "Back callbacks changed the provider sequence or retention order")
+    if "close_reasons" in case:
+        require(close_reasons == case["close_reasons"], "runtime-close reported a different termination cause")

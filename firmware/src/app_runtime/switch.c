@@ -186,7 +186,6 @@ static hk_result_t dispatch_event(
         return HK_ERR_INVALID_STATE;
     event->struct_size = sizeof(*event);
     event->struct_version = HK_APP_EVENT_VERSION;
-    event->sequence = ++switcher->runtime.event_sequence;
     result = hk_app_runtime_event(&switcher->runtime, event);
     sync_runtime_state(switcher);
     return result;
