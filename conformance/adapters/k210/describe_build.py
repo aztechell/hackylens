@@ -16,6 +16,7 @@ from conformance.adapters.k210.collect import ROOT, sha256
 
 DECLARED_LIMITS = {
     "native_teardown_us": ("firmware/src/app_runtime/runtime_private.h", "HK_APP_RUNTIME_TEARDOWN_BUDGET_US"),
+    "native_pending_wakeups": ("sdk/include/hackylens/app/runtime.h", "HK_APP_MAX_PENDING_WAKEUPS"),
     "time_interval_us": ("firmware/include/hackylens/capability/time.h", "HK_TIME_MAX_SLEEP_US"),
     "time_check_slice_us": ("firmware/include/hackylens/capability/time.h", "HK_TIME_CANCEL_PROBE_MAX_US"),
     "script_heap_bytes": ("firmware/src/services/micropython_runtime.h", "MICROPYTHON_RUNTIME_HEAP_BYTES"),

@@ -14,6 +14,7 @@ static hk_result_t (*deadline_next)(void *, uint64_t, hk_deadline_t *);
 static hk_result_t (*switch_clock_next)(void *, uint64_t *);
 static hk_result_t (*present_next)(void *, hk_deadline_t);
 static hk_app_wakeup_token_t saved_wakeup;
+static hk_app_wakeup_token_t prior_wakeup;
 static hk_app_context_t saved_context;
 static int fail_start;
 static int fail_event;
@@ -144,6 +145,8 @@ static hk_result_t event(const hk_app_context_t *context, const hk_app_event_t *
     if(input->kind == HK_APP_EVENT_TIMER)
         printf(",\"scheduled_us\":%" PRIu64 ",\"observed_us\":%" PRIu64,
                input->data.timer.scheduled_us, input->data.timer.now_us);
+    if(input->kind == HK_APP_EVENT_WAKEUP)
+        printf(",\"value\":%" PRIu32, input->data.wakeup.token.value);
     puts("}");
     if(fail_clock_after_timer && input->kind == HK_APP_EVENT_TIMER)
         fail_switch_clock = 1;
@@ -357,6 +360,11 @@ int main(int argc, char **argv)
             probe_saved_context = 1;
             continue;
         }
+        if(strcmp(action, "save-wakeup") == 0)
+        {
+            prior_wakeup = saved_wakeup;
+            continue;
+        }
         if(strncmp(action, "advance-", 8) == 0)
         {
             if(hk_app_runtime_host_advance_us(&host, strtoumax(action + 8, NULL, 10)) != HK_OK)
@@ -391,6 +399,33 @@ int main(int argc, char **argv)
         else if(strcmp(action, "send-wakeup") == 0)
             result = hk_app_switch_wakeup(switcher, saved_wakeup,
                                           hk_app_runtime_host_now_us(&host));
+        else if(strcmp(action, "send-prior-wakeup") == 0)
+            result = hk_app_switch_wakeup(switcher, prior_wakeup,
+                                          hk_app_runtime_host_now_us(&host));
+        else if(strcmp(action, "send-wakeup-other-value") == 0 ||
+                strcmp(action, "send-wakeup-other-instance") == 0)
+        {
+            hk_app_wakeup_token_t changed = saved_wakeup;
+            if(strcmp(action, "send-wakeup-other-value") == 0)
+                changed.value ^= 1U;
+            else
+            {
+                changed.context_generation ^= 1U;
+                changed.epoch ^= 1U;
+            }
+            result = hk_app_switch_wakeup(switcher, changed, hk_app_runtime_host_now_us(&host));
+        }
+        else if(strcmp(action, "send-direct-wakeup-other-value") == 0)
+        {
+            hk_app_event_t input = {
+                .struct_size = sizeof(input), .struct_version = HK_APP_EVENT_VERSION,
+                .kind = HK_APP_EVENT_WAKEUP, .sequence = runtime->event_sequence + 1U,
+                .timestamp_us = hk_app_runtime_host_now_us(&host),
+            };
+            input.data.wakeup.token = saved_wakeup;
+            input.data.wakeup.token.value ^= 1U;
+            result = hk_app_runtime_event(runtime, &input);
+        }
         else if(strcmp(action, "close") == 0)
             result = hk_app_switch_close(switcher, HK_APP_STOP_FORCED);
         else if(strcmp(action, "poll") == 0)
@@ -399,8 +434,9 @@ int main(int argc, char **argv)
             return 2;
         const hk_app_t *active = hk_app_switch_active(switcher);
         printf("{\"event\":\"return\",\"action\":\"%s\",\"outcome\":\"%s\","
-               "\"active_app\":\"%s\",\"first_error\":\"%s\"}\n", action, outcome(result),
-               active ? active->id : "none", outcome(hk_app_runtime_first_error(runtime)));
+               "\"active_app\":\"%s\",\"first_error\":\"%s\",\"dispatch_sequence\":%" PRIu64 "}\n",
+               action, outcome(result), active ? active->id : "none",
+               outcome(hk_app_runtime_first_error(runtime)), runtime->event_sequence);
     }
     return 0;
 }

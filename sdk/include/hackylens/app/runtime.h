@@ -10,7 +10,8 @@ extern "C" {
 #endif
 
 #define HK_APP_EVENT_VERSION 1U
-#define HK_APP_WAKEUP_TOKEN_VERSION 1U
+#define HK_APP_WAKEUP_TOKEN_VERSION 2U
+#define HK_APP_MAX_PENDING_WAKEUPS 8U
 #define HK_APP_SURFACE_VERSION 1U
 #define HK_APP_MAX_INVALIDATIONS 8U
 #define HK_APP_STATE_ALIGNMENT 16U
@@ -52,6 +53,7 @@ typedef struct
     uint32_t context_generation;
     uint32_t epoch;
     uint32_t value;
+    uint32_t operation;
 } hk_app_wakeup_token_t;
 
 typedef struct
@@ -117,6 +119,9 @@ hk_result_t hk_app_context_wakeup_token(
     const hk_app_context_t *ctx,
     uint32_t value,
     hk_app_wakeup_token_t *token);
+hk_result_t hk_app_context_cancel_wakeup_token(
+    const hk_app_context_t *ctx,
+    hk_app_wakeup_token_t token);
 
 hk_result_t hk_app_surface_get_info(
     const hk_app_surface_t *surface,

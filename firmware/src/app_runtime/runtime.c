@@ -6,9 +6,12 @@
 _Static_assert(
     HK_APP_DESCRIPTOR_STATE_ALIGNMENT == HK_APP_STATE_ALIGNMENT,
     "generated descriptor alignment must match the public App SDK ABI");
+_Static_assert(sizeof(hk_app_wakeup_token_t) <= sizeof(hk_input_event_t),
+    "wakeup tokens must fit the existing event union");
 
 static hk_app_runtime_t *s_live_runtime;
 static hk_app_runtime_t *s_callback_runtime;
+static uint32_t s_last_instance_epoch;
 
 static uint8_t is_terminal_failure(hk_result_t result)
 {
@@ -34,6 +37,29 @@ static void retain_error(hk_app_runtime_t *runtime, hk_result_t result)
     result = callback_result(result);
     if(is_terminal_failure(result) && runtime->first_error == HK_OK)
         runtime->first_error = result;
+}
+
+static hk_result_t find_wakeup(const hk_app_runtime_t *runtime,
+                               hk_app_wakeup_token_t token, unsigned *index)
+{
+    if(!runtime || token.struct_size < sizeof(token) ||
+       token.struct_version != HK_APP_WAKEUP_TOKEN_VERSION ||
+       token.slot != HK_APP_RUNTIME_SLOT || !token.operation ||
+       runtime->stage != HK_APP_STAGE_RUNNING || !runtime->context_valid)
+        return HK_ERR_STALE_HANDLE;
+    if(token.context_generation != runtime->context_generation ||
+       token.epoch != runtime->active_epoch)
+        return HK_ERR_STALE_HANDLE;
+    for(unsigned i = 0U; i < HK_APP_MAX_PENDING_WAKEUPS; ++i)
+    {
+        const hk_app_pending_wakeup_t *entry = &runtime->pending_wakeups[i];
+        if(entry->operation == token.operation && entry->value == token.value)
+        {
+            *index = i;
+            return HK_OK;
+        }
+    }
+    return HK_ERR_STALE_HANDLE;
 }
 
 static hk_result_t validate_descriptor(const hk_app_t *descriptor)
@@ -98,16 +124,10 @@ static void invalidate_instance(hk_app_runtime_t *runtime)
     runtime->context_valid = 0U;
     runtime->teardown_deadline_valid = 0U;
     memset(entry->state_storage, 0, runtime->descriptor->limits.state_bytes);
-    if(runtime->context_generation == UINT32_MAX ||
-       runtime->active_epoch == UINT32_MAX)
-    {
+    if(runtime->context_generation == UINT32_MAX)
         exhausted = 1U;
-    }
     else
-    {
         runtime->context_generation++;
-        runtime->active_epoch++;
-    }
     runtime->descriptor = NULL;
     memset(runtime->invalidations, 0, sizeof(runtime->invalidations));
     memset(&runtime->context, 0, sizeof(runtime->context));
@@ -145,10 +165,8 @@ static hk_result_t teardown(
     runtime->stop_reason = normalized_reason(reason);
     entry = runtime->descriptor->entry;
 
-    if(runtime->active_epoch != UINT32_MAX)
-        runtime->active_epoch++;
-    else
-        runtime->retired = 1U;
+    runtime->active_epoch = 0U;
+    memset(runtime->pending_wakeups, 0, sizeof(runtime->pending_wakeups));
 
     runtime->teardown_deadline = HK_DEADLINE_IMMEDIATE;
     runtime->teardown_deadline_valid = 1U;
@@ -251,7 +269,6 @@ hk_result_t hk_app_runtime_init(
     runtime->ops = *ops;
     runtime->teardown_budget_us = teardown_budget_us;
     runtime->context_generation = 1U;
-    runtime->active_epoch = 1U;
     runtime->state = HK_APP_RUNTIME_INACTIVE;
     runtime->stage = HK_APP_STAGE_REUSABLE;
     return HK_OK;
@@ -272,7 +289,11 @@ hk_result_t hk_app_runtime_launch(
     result = validate_descriptor(descriptor);
     if(result != HK_OK)
         return result;
+    if(s_last_instance_epoch == UINT32_MAX)
+        return HK_ERR_LIMIT;
 
+    runtime->active_epoch = ++s_last_instance_epoch;
+    runtime->last_wakeup_operation = 0U;
     runtime->descriptor = descriptor;
     s_live_runtime = runtime;
     runtime->first_error = HK_OK;
@@ -364,6 +385,8 @@ hk_result_t hk_app_runtime_event(
     const hk_app_event_t *event)
 {
     hk_app_event_t ordered_event;
+    unsigned wakeup_index = HK_APP_MAX_PENDING_WAKEUPS;
+    hk_result_t result;
 
     if(!runtime || !event)
         return HK_ERR_INVALID_ARGUMENT;
@@ -371,6 +394,17 @@ hk_result_t hk_app_runtime_event(
         return HK_ERR_INVALID_ARGUMENT;
     if(runtime->state != HK_APP_RUNTIME_RUNNING || runtime->callback_active)
         return HK_ERR_INVALID_STATE;
+    if(event->kind == HK_APP_EVENT_WAKEUP)
+    {
+        result = find_wakeup(runtime, event->data.wakeup.token, &wakeup_index);
+        if(result != HK_OK)
+            return result;
+    }
+    result = enter_callback(runtime);
+    if(result != HK_OK)
+        return result;
+    if(wakeup_index < HK_APP_MAX_PENDING_WAKEUPS)
+        runtime->pending_wakeups[wakeup_index] = (hk_app_pending_wakeup_t){0};
     if(event->timestamp_us < runtime->last_event_timestamp_us)
     {
         ordered_event = *event;
@@ -380,7 +414,6 @@ hk_result_t hk_app_runtime_event(
     }
     runtime->last_event_timestamp_us = event->timestamp_us;
     runtime->stage = HK_APP_STAGE_RUNNING;
-    (void)enter_callback(runtime);
     return dispatch_result(
         runtime, runtime->descriptor->entry->event(&runtime->context, event));
 }
@@ -656,36 +689,54 @@ hk_result_t hk_app_context_wakeup_token(
     uint32_t value,
     hk_app_wakeup_token_t *token)
 {
+    hk_app_runtime_t *runtime;
     hk_result_t result;
 
     if(!token)
         return HK_ERR_INVALID_ARGUMENT;
-    result = validate_callback_context(ctx, NULL);
+    result = validate_callback_context(ctx, &runtime);
     if(result != HK_OK)
         return result;
-    if(s_callback_runtime->stage != HK_APP_STAGE_RUNNING)
+    if(runtime->stage != HK_APP_STAGE_RUNNING)
         return HK_ERR_INVALID_STATE;
-    token->struct_size = sizeof(*token);
-    token->struct_version = HK_APP_WAKEUP_TOKEN_VERSION;
-    token->slot = HK_APP_RUNTIME_SLOT;
-    token->context_generation = ctx->generation;
-    token->epoch = s_callback_runtime->active_epoch;
-    token->value = value;
-    return HK_OK;
+    if(runtime->last_wakeup_operation == UINT32_MAX)
+        return HK_ERR_LIMIT;
+    for(unsigned i = 0U; i < HK_APP_MAX_PENDING_WAKEUPS; ++i)
+    {
+        hk_app_pending_wakeup_t *entry = &runtime->pending_wakeups[i];
+        if(entry->operation)
+            continue;
+        *entry = (hk_app_pending_wakeup_t){++runtime->last_wakeup_operation, value};
+        *token = (hk_app_wakeup_token_t){
+            .struct_size = sizeof(*token), .struct_version = HK_APP_WAKEUP_TOKEN_VERSION,
+            .slot = HK_APP_RUNTIME_SLOT, .context_generation = ctx->generation,
+            .epoch = runtime->active_epoch, .value = value, .operation = entry->operation,
+        };
+        return HK_OK;
+    }
+    return HK_ERR_BUSY;
+}
+
+hk_result_t hk_app_context_cancel_wakeup_token(
+    const hk_app_context_t *ctx, hk_app_wakeup_token_t token)
+{
+    hk_app_runtime_t *runtime;
+    unsigned index;
+    hk_result_t result = validate_callback_context(ctx, &runtime);
+    if(result != HK_OK)
+        return result;
+    result = find_wakeup(runtime, token, &index);
+    if(result == HK_OK)
+        runtime->pending_wakeups[index] = (hk_app_pending_wakeup_t){0};
+    return result;
 }
 
 hk_result_t hk_app_runtime_validate_wakeup_token(
     const hk_app_runtime_t *runtime,
     hk_app_wakeup_token_t token)
 {
-    if(!runtime || token.struct_size < sizeof(token) ||
-       token.struct_version != HK_APP_WAKEUP_TOKEN_VERSION ||
-       token.slot != HK_APP_RUNTIME_SLOT ||
-       runtime->state != HK_APP_RUNTIME_RUNNING || !runtime->context_valid ||
-       token.context_generation != runtime->context_generation ||
-       token.epoch != runtime->active_epoch)
-        return HK_ERR_STALE_HANDLE;
-    return HK_OK;
+    unsigned index;
+    return find_wakeup(runtime, token, &index);
 }
 
 hk_result_t hk_app_runtime_validate_token(

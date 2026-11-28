@@ -1,0 +1,49 @@
+[
+  {
+    "id": "wakeup-rejects-unregistered-value",
+    "scenario": "CT-07",
+    "wakeup_values": [7],
+    "actions": ["open-a", "send-media", "send-wakeup-other-value", "send-wakeup", "close"],
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success", "media A", "return send-media success A success",
+      "return send-wakeup-other-value stale A success", "wakeup A", "return send-wakeup success A success",
+      "runtime_close A", "stop A", "retire success", "return close success none success"
+    ]
+  },
+  {
+    "id": "wakeup-rejects-replay-and-reissue-alias",
+    "scenario": "CT-07",
+    "wakeup_values": [7, 7],
+    "actions": ["open-a", "send-media", "save-wakeup", "send-wakeup", "send-wakeup",
+                "send-media", "send-prior-wakeup", "send-wakeup", "close"],
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success", "media A", "return send-media success A success",
+      "wakeup A", "return send-wakeup success A success", "return send-wakeup stale A success",
+      "media A", "return send-media success A success", "return send-prior-wakeup stale A success",
+      "wakeup A", "return send-wakeup success A success", "runtime_close A", "stop A", "retire success",
+      "return close success none success"
+    ]
+  },
+  {
+    "id": "wakeup-rejects-other-instance-identity",
+    "scenario": "CT-07",
+    "wakeup_values": [7],
+    "actions": ["open-a", "send-media", "send-wakeup-other-instance", "send-wakeup", "close"],
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success", "media A", "return send-media success A success",
+      "return send-wakeup-other-instance stale A success", "wakeup A", "return send-wakeup success A success",
+      "runtime_close A", "stop A", "retire success", "return close success none success"
+    ]
+  },
+  {
+    "id": "direct-wakeup-rejects-unregistered-value",
+    "scenario": "CT-07",
+    "wakeup_values": [7],
+    "actions": ["open-a", "send-media", "send-direct-wakeup-other-value", "send-wakeup", "close"],
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success", "media A", "return send-media success A success",
+      "return send-direct-wakeup-other-value stale A success", "wakeup A", "return send-wakeup success A success",
+      "runtime_close A", "stop A", "retire success", "return close success none success"
+    ]
+  }
+]

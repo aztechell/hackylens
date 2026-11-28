@@ -145,10 +145,11 @@ the original callback diagnostic and cannot skip stop or scoped service cleanup.
 that callback returns `HK_OK`, runtime terminates with
 `HK_APP_STOP_COMPLETED`.
 
-The wakeup payload contains only a fixed-size token with runtime slot, context
-generation, instance epoch, and app-private value. The runtime validates all
-three authority fields before dispatch. A stale completion is rejected before
-calling app code; it cannot render, write state, or clean up a later app.
+The wakeup payload is a fixed-size token with runtime slot, context generation,
+boot-local instance epoch, operation number, and app-private value. Before
+dispatch the runtime matches the token against its live registration and
+consumes that registration. A stale completion reaches neither app code nor
+event sequencing.
 
 ## Tick scheduling
 
@@ -369,17 +370,21 @@ still exist; there are no generic owner/grant/lease tables.
 
 ## Stale callbacks and deferred work
 
-The runtime does not provide a general background queue. Deferred provider work
-that already exists may complete only through a bounded runtime-owned token
-containing slot, context generation, and instance epoch. The token is validated
-before touching context or state and is delivered only as the ordered
-app-private Wakeup event described above. Stop initiation retires the epoch;
-handle invalidation retires remaining tokens.
+Deferred provider work completes through the ordered app-private Wakeup event.
+Each running instance can register eight outstanding wakeups. Registration
+at capacity returns `HK_ERR_BUSY`. Completion and explicit cancellation both
+release a registration. Cancellation revokes delivery authority. The provider
+remains responsible for quiescing its work and releasing any buffer it holds.
+Closing the instance invalidates the wakeup epoch and clears registrations.
 
-A completion from an old epoch MUST be discarded without calling app code,
-accessing the reused state slot, writing through an old buffer borrow, or using
-new-generation handles. Generation exhaustion retires the slot until reboot; it
-does not wrap silently.
+Operation numbers increase within an instance and instance epochs increase
+within a boot, including across runtime reinitialization. Exhausting either
+counter returns `HK_ERR_LIMIT` before issuing an alias. The wakeup token's
+version 2 encodes the operation number in the existing event payload union.
+
+A completion from an old epoch MUST be discarded before calling app code or
+accessing state, buffer borrows, or handles of the active instance. Exhaustion
+of the context generation retires the slot until reboot.
 
 ## Memory and timing
 

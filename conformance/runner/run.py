@@ -20,6 +20,7 @@ LIFECYCLE_FIXTURE = ROOT / "conformance/fixtures/lifecycle.json"
 LIFECYCLE_FAULTS_FIXTURE = ROOT / "conformance/fixtures/lifecycle_faults.json"
 LIFECYCLE_DISPATCH_FIXTURE = ROOT / "conformance/fixtures/lifecycle_dispatch.json"
 LIFECYCLE_SCOPE_FIXTURE = ROOT / "conformance/fixtures/lifecycle_scope.json"
+LIFECYCLE_WAKEUP_FIXTURE = ROOT / "conformance/fixtures/lifecycle_wakeup.json"
 COMPOSITION_FIXTURE = ROOT / "conformance/fixtures/composition.json"
 ADMISSION_FIXTURE = ROOT / "conformance/fixtures/composition_admission.json"
 LIGHTS_FIXTURE = ROOT / "conformance/fixtures/lights.json"
@@ -138,6 +139,7 @@ def score(bundle: Path) -> dict:
                 "lifecycle": LIFECYCLE_FIXTURE, "lifecycle_faults": LIFECYCLE_FAULTS_FIXTURE,
                 "lifecycle_dispatch": LIFECYCLE_DISPATCH_FIXTURE,
                 "lifecycle_scope": LIFECYCLE_SCOPE_FIXTURE,
+                "lifecycle_wakeup": LIFECYCLE_WAKEUP_FIXTURE,
                 "external_link": LINK_FIXTURE,
                 "shared_script": SCRIPT_FIXTURE, "script_runtime": SCRIPT_RUNTIME_FIXTURE}
     if "CT-09" not in fixture_digests or not set(fixture_digests) <= set(fixtures):
@@ -189,7 +191,7 @@ def score(bundle: Path) -> dict:
             raise ValueError("composition admission requires the common CT-02 fixture")
         checks_by_scenario["CT-02"].extend(score_case(case, bundle / "traces", limits, composition.check)
                                           for case in read_json(ADMISSION_FIXTURE))
-    lifecycle_groups = ("lifecycle", "lifecycle_faults", "lifecycle_dispatch", "lifecycle_scope")
+    lifecycle_groups = ("lifecycle", "lifecycle_faults", "lifecycle_dispatch", "lifecycle_scope", "lifecycle_wakeup")
     for groups, oracle, check_limits in ((lifecycle_groups, lifecycle.check, manifest["limits"].get("Lifecycle", {})),
                                          (("external_link",), external_link.check, limits),
                                          (("shared_script",), shared_script.check, limits),
@@ -202,6 +204,8 @@ def score(bundle: Path) -> dict:
             checks_by_scenario.setdefault(case["scenario"], []).append(check)
             if violation := check.get("violated_requirement"):
                 violations[violation].append(check["id"])
+            elif "wakeup_values" in case and check["status"] == "FAIL":
+                violations["LIF-09"].append(check["id"])
     observed = {identity for scenario, checks in checks_by_scenario.items()
                 if any(check["status"] in {"PASS", "FAIL"} for check in checks)
                 for identity in OBSERVATIONS[scenario]}

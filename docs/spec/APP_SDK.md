@@ -144,10 +144,14 @@ is introduced. BACK is delivered as an ordinary Input event. An app that should
 leave on BACK calls `hk_app_context_request_close`; the runtime does not
 intercept BACK as navigation.
 
-`hk_app_context_wakeup_token` creates a fixed slot/context-generation/epoch
-token with one app-private value. Holding the token creates no work and grants
-no authority by itself. A producer may return it only through a runtime-owned
-bounded completion path; stale tokens are rejected before app dispatch.
+`hk_app_context_wakeup_token` registers one completion for an app-private
+value during a running callback. Pass the returned token intact through the
+runtime-owned completion path. At most eight registrations can be pending.
+When an operation is abandoned, call `hk_app_context_cancel_wakeup_token`
+from a running callback to release the registration. The provider still owns
+quiescence and buffer cleanup. Registration returns `HK_ERR_BUSY` at capacity
+or `HK_ERR_LIMIT` if its operation counter is exhausted. A completed or revoked
+token returns `HK_ERR_STALE_HANDLE` on another completion or cancellation.
 
 `hk_app_context_request_render` records a full or rectangular invalidation.
 The fixed limit is eight rectangles. `hk_app_surface_t` is opaque and borrowed

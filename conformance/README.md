@@ -83,6 +83,12 @@ linker's `--wrap` option to record calls at these provider boundaries.
 Lights and Display use their portable implementations with controlled
 backends. External Link uses a test backend for this lifecycle fixture.
 
+The [wakeup fixtures](fixtures/lifecycle_wakeup.json) try a changed value,
+foreign instance fields, duplicate delivery, same-value reissue and direct
+runtime dispatch. Rejected completions must leave event sequencing intact.
+The normative runtime harness separately checks cancellation, capacity,
+identity exhaustion and reinitialized runtimes.
+
 The repeated Shared Script case checks that
 one pending request blocks another and that both script-owned light channels
 can be reclaimed after each of 32 cycles. An adapter for

@@ -73,6 +73,12 @@ typedef struct
     hk_result_t (*now_us)(void *user, uint64_t *value);
 } hk_app_runtime_ops_t;
 
+typedef struct
+{
+    uint32_t operation;
+    uint32_t value;
+} hk_app_pending_wakeup_t;
+
 typedef struct hk_app_runtime
 {
     hk_app_runtime_ops_t ops;
@@ -81,6 +87,7 @@ typedef struct hk_app_runtime
     hk_lights_t lights[3];
     hk_display_t display[2];
     hk_external_link_t external_link;
+    hk_app_pending_wakeup_t pending_wakeups[HK_APP_MAX_PENDING_WAKEUPS];
     hk_display_rect_t invalidations[HK_APP_MAX_INVALIDATIONS];
     hk_deadline_t teardown_deadline;
     uint64_t event_sequence;
@@ -92,6 +99,7 @@ typedef struct hk_app_runtime
     uint64_t teardown_budget_us;
     uint32_t context_generation;
     uint32_t active_epoch;
+    uint32_t last_wakeup_operation;
     uint8_t context_valid;
     uint8_t teardown_deadline_valid;
     uint8_t callback_active;

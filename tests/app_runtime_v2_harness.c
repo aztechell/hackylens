@@ -554,6 +554,94 @@ static int check_generation_retirement(void)
     return 0;
 }
 
+static hk_app_wakeup_token_t *s_wakeup_probe;
+static hk_result_t s_wakeup_result;
+static uint8_t s_cancel_wakeup;
+
+static hk_result_t wakeup_probe_event(const hk_app_context_t *ctx,
+                                      const hk_app_event_t *event)
+{
+    if(event->kind != HK_APP_EVENT_MEDIA)
+        return fake_event(ctx, event);
+    s_wakeup_result = s_cancel_wakeup ? hk_app_context_cancel_wakeup_token(ctx, *s_wakeup_probe) :
+        hk_app_context_wakeup_token(ctx, 7U, s_wakeup_probe);
+    return HK_OK;
+}
+
+static hk_result_t wakeup_probe(hk_app_runtime_t *runtime, hk_app_wakeup_token_t *token,
+                                uint8_t cancel)
+{
+    hk_app_event_t event = input_event();
+    event.kind = HK_APP_EVENT_MEDIA;
+    s_wakeup_probe = token;
+    s_cancel_wakeup = cancel;
+    hk_result_t result = hk_app_runtime_event(runtime, &event);
+    return result == HK_OK ? s_wakeup_result : result;
+}
+
+static hk_result_t complete_wakeup(hk_app_runtime_t *runtime, hk_app_wakeup_token_t token)
+{
+    hk_app_event_t event = input_event();
+    event.kind = HK_APP_EVENT_WAKEUP;
+    event.data.wakeup.token = token;
+    return hk_app_runtime_event(runtime, &event);
+}
+
+static int check_bounded_wakeup_operations(void)
+{
+    fixture_t fixture;
+    hk_app_runtime_t runtime, reopened;
+    hk_app_t app = descriptor();
+    hk_app_v2_entry_t entry = s_entry;
+    hk_app_wakeup_token_t registered[HK_APP_MAX_PENDING_WAKEUPS];
+    hk_app_wakeup_token_t replacement = {.value = 99U};
+    hk_app_wakeup_token_t last = {0};
+
+    entry.event = wakeup_probe_event;
+    app.entry = &entry;
+    CHECK(reset_fixture(&fixture, &runtime) == 0);
+    CHECK(hk_app_runtime_launch(&runtime, &app) == HK_OK);
+    for(unsigned i = 0U; i < HK_APP_MAX_PENDING_WAKEUPS; ++i)
+    {
+        CHECK(wakeup_probe(&runtime, &registered[i], 0U) == HK_OK);
+        CHECK(registered[i].operation == i + 1U);
+    }
+    CHECK(wakeup_probe(&runtime, &replacement, 0U) == HK_ERR_BUSY);
+    CHECK(replacement.value == 99U && replacement.operation == 0U);
+    CHECK(wakeup_probe(&runtime, &registered[0], 1U) == HK_OK);
+    CHECK(wakeup_probe(&runtime, &registered[0], 1U) == HK_ERR_STALE_HANDLE);
+    CHECK(complete_wakeup(&runtime, registered[0]) == HK_ERR_STALE_HANDLE);
+    CHECK(wakeup_probe(&runtime, &replacement, 0U) == HK_OK);
+    CHECK(replacement.value == registered[0].value && replacement.operation > registered[0].operation);
+    CHECK(complete_wakeup(&runtime, registered[0]) == HK_ERR_STALE_HANDLE);
+    CHECK(complete_wakeup(&runtime, replacement) == HK_OK);
+    CHECK(complete_wakeup(&runtime, replacement) == HK_ERR_STALE_HANDLE);
+    CHECK(hk_app_runtime_validate_wakeup_token(&runtime, registered[1]) == HK_OK);
+
+    runtime.last_wakeup_operation = UINT32_MAX - 1U;
+    CHECK(wakeup_probe(&runtime, &last, 0U) == HK_OK && last.operation == UINT32_MAX);
+    CHECK(complete_wakeup(&runtime, last) == HK_OK);
+    CHECK(wakeup_probe(&runtime, &last, 0U) == HK_ERR_LIMIT && last.operation == UINT32_MAX);
+    CHECK(hk_app_runtime_stop(&runtime, HK_APP_STOP_COMPLETED) == HK_OK);
+
+    /* Match the local generation and operation in two freshly initialized runtimes. */
+    CHECK(reset_fixture(&fixture, &runtime) == 0);
+    CHECK(hk_app_runtime_launch(&runtime, &app) == HK_OK);
+    CHECK(wakeup_probe(&runtime, &registered[0], 0U) == HK_OK);
+    CHECK(hk_app_runtime_stop(&runtime, HK_APP_STOP_COMPLETED) == HK_OK);
+    CHECK(reset_fixture(&fixture, &reopened) == 0);
+    CHECK(hk_app_runtime_launch(&reopened, &app) == HK_OK);
+    CHECK(wakeup_probe(&reopened, &replacement, 0U) == HK_OK);
+    CHECK(registered[0].context_generation == replacement.context_generation);
+    CHECK(registered[0].operation == replacement.operation);
+    CHECK(registered[0].value == replacement.value);
+    CHECK(registered[0].epoch != replacement.epoch);
+    CHECK(complete_wakeup(&reopened, registered[0]) == HK_ERR_STALE_HANDLE);
+    CHECK(complete_wakeup(&reopened, replacement) == HK_OK);
+    CHECK(hk_app_runtime_stop(&reopened, HK_APP_STOP_COMPLETED) == HK_OK);
+    return 0;
+}
+
 static uint64_t monotonic_ns(void)
 {
 #ifdef _WIN32
@@ -735,6 +823,7 @@ int main(void)
     CHECK(check_stop_reasons_and_descriptor_guards() == 0);
     CHECK(check_request_close() == 0);
     CHECK(check_generation_retirement() == 0);
+    CHECK(check_bounded_wakeup_operations() == 0);
     CHECK(check_lifecycle_latency(
         &event_p99_ns, &launch_p99_ns, &stop_p99_ns) == 0);
     printf(

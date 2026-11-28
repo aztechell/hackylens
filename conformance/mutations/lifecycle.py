@@ -27,12 +27,23 @@ MUTATIONS = {
         "    result = runtime->ops.cleanup(runtime->ops.user, renewed);",
         {"expired-stop-keeps-retirement"},
     ),
-    "accept-previous-instance-wakeup": (
-        "runtime->state != HK_APP_RUNTIME_RUNNING || !runtime->context_valid ||\n"
-        "       token.context_generation != runtime->context_generation ||\n"
-        "       token.epoch != runtime->active_epoch)",
-        "runtime->state != HK_APP_RUNTIME_RUNNING || !runtime->context_valid)",
-        {"wakeup-after-switch"},
+    "ignore-wakeup-instance-identity": (
+        "    if(token.context_generation != runtime->context_generation ||\n"
+        "       token.epoch != runtime->active_epoch)\n"
+        "        return HK_ERR_STALE_HANDLE;\n",
+        "    /* Mutant omits the instance authority check. */\n",
+        {"wakeup-rejects-other-instance-identity"},
+    ),
+    "ignore-wakeup-operation-value": (
+        "if(entry->operation == token.operation && entry->value == token.value)",
+        "if(entry->operation == token.operation)",
+        {"wakeup-rejects-unregistered-value", "direct-wakeup-rejects-unregistered-value"},
+    ),
+    "retain-delivered-wakeup-operation": (
+        "    if(wakeup_index < HK_APP_MAX_PENDING_WAKEUPS)\n"
+        "        runtime->pending_wakeups[wakeup_index] = (hk_app_pending_wakeup_t){0};",
+        "    (void)wakeup_index;",
+        {"wakeup-rejects-replay-and-reissue-alias"},
     ),
 }
 

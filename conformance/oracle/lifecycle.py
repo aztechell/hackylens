@@ -28,6 +28,8 @@ def check(case: dict, events: list[dict], limits: dict) -> None:
     timer_delays = []
     acquired = set()
     created_deadline = None
+    wakeup_values = []
+    wakeup_fixture = "wakeup_values" in case
     for event in events:
         kind = event["event"]
         fields = [kind]
@@ -89,6 +91,8 @@ def check(case: dict, events: list[dict], limits: dict) -> None:
                     f"{kind} timestamp {event_time} preceded prior event {timestamp} in instance {instance}"
                 )
             sequence, timestamp = event["sequence"], event_time
+        if kind == "wakeup" and wakeup_fixture:
+            wakeup_values.append(event["value"])
         if kind == "timer":
             require(uint(event["scheduled_us"]) and event["scheduled_us"] <= event["observed_us"]
                     and event["observed_us"] == timestamp,
@@ -112,6 +116,8 @@ def check(case: dict, events: list[dict], limits: dict) -> None:
                     require(event["now_us"] >= expected_deadline, "retirement was not observed after expiry")
             deadline = None
         if kind == "return":
+            if wakeup_fixture and "wakeup" in event["action"] and event["outcome"] == "stale":
+                require(event["dispatch_sequence"] == sequence, "a rejected completion changed event sequencing")
             failure = case.get("retained_failure")
             if failure and event["outcome"] == failure and event["first_error"] != failure:
                 raise FirstErrorLost(f"{event['action']} returned {failure}, but the instance retained "
@@ -126,3 +132,5 @@ def check(case: dict, events: list[dict], limits: dict) -> None:
             f"expected {len(expected)} observations, received {len(observations)}")
     require(timer_delays == case.get("timer_delays_us", []),
             f"observed timer delays {timer_delays}, expected {case.get('timer_delays_us', [])}")
+    if wakeup_fixture:
+        require(wakeup_values == case["wakeup_values"], "wakeup callback values differ from the issued operations")
