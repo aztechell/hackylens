@@ -1,6 +1,11 @@
 #include <assert.h>
+#include <stdio.h>
 #include <string.h>
 
+#include <hackylens/capability/time.h>
+
+#include "file_browser_state.h"
+#include "file_dir.h"
 #include "file_dir_scan.h"
 #include "fat32_allocation.h"
 #include "hk_binary.h"
@@ -11,6 +16,11 @@ static uint8_t scratch[512];
 static uint8_t fail_fat_read;
 static uint8_t allow_writes;
 static unsigned writes;
+static unsigned browser_reads;
+static unsigned browser_read_limit;
+static uint8_t fake_sparse;
+static uint64_t clock_us;
+static uint64_t read_cost_us;
 static int fail_write_lba = -1;
 static fat32_geometry_t geometry = {
     .fat_begin = 0U, .data_begin = 1U, .cluster_count = 2U, .sectors_per_cluster = 1U,
@@ -28,8 +38,41 @@ void fat32_usage_note_entry(uint32_t cluster, uint32_t old_value, uint32_t new_v
     (void)new_value;
 }
 
+const hk_time_t *hk_time_service(void) { return NULL; }
+
+hk_result_t hk_time_now_us(const hk_time_t *time, uint64_t *value)
+{
+    (void)time;
+    *value = clock_us;
+    return HK_OK;
+}
+
+hk_result_t hk_time_deadline_after_us(
+    const hk_time_t *time, uint64_t duration_us, hk_deadline_t *deadline)
+{
+    (void)time;
+    deadline->at_us = clock_us + duration_us;
+    return HK_OK;
+}
+
 uint8_t sd_card_read_block(uint32_t lba, uint8_t *dst)
 {
+    browser_reads++;
+    clock_us += read_cost_us;
+    /* Stop the simulated card eventually if the browser fails to bound its work. */
+    if(browser_read_limit && browser_reads > browser_read_limit)
+        return 0U;
+    if(fake_sparse)
+    {
+        if(lba < geometry.data_begin)
+        {
+            for(unsigned index = 0; index < 128U; ++index)
+                wr32(dst + index * 4U, lba * 128U + index + 1U);
+        }
+        else
+            memset(dst, 0xe5, 512U);
+        return 1U;
+    }
     assert(lba < 4U);
     if(!lba && fail_fat_read)
         return 0U;
@@ -94,6 +137,62 @@ static uint8_t visit(const fat_file_entry_t *entry, const uint8_t short_name[11]
     return 0U;
 }
 
+static void test_browser(void)
+{
+    unsigned cycle_reads;
+    unsigned capped_reads;
+    unsigned expired_reads;
+    uint8_t cycle_ok;
+    uint8_t capped_ok;
+    uint8_t expired_ok;
+    uint8_t fat_error_ok;
+    unsigned retained;
+
+    assert(files_load_dir(2U) && files_count() == 1U);
+    assert(strcmp(files_entry_at(0U)->name, "REC00001.WAV") == 0);
+    assert(files_entry_at(0U)->dir_ordinal == 16U);
+
+    memset(disk[1], 0xe5, sizeof(disk[1]));
+    memcpy(disk[1], "FIRST   WAV", 11U);
+    disk[1][11] = 0U;
+    fail_fat_read = 1U;
+    fat_error_ok = files_load_dir(2U);
+    retained = files_count();
+    fail_fat_read = 0U;
+
+    browser_reads = 0U;
+    browser_read_limit = 8U;
+    memset(disk[1], 0xe5, sizeof(disk[1]));
+    wr32(disk[0] + 8U, 2U);
+    cycle_ok = files_load_dir(2U);
+    cycle_reads = browser_reads;
+
+    geometry.data_begin = 16U;
+    geometry.cluster_count = 512U;
+    fake_sparse = 1U;
+    browser_read_limit = 160U;
+    browser_reads = 0U;
+    capped_ok = files_load_dir(2U);
+    capped_reads = browser_reads;
+
+    browser_reads = 0U;
+    read_cost_us = 250000U;
+    expired_ok = files_load_dir(2U);
+    expired_reads = browser_reads;
+    fake_sparse = 0U;
+    browser_read_limit = 0U;
+    read_cost_us = 0U;
+
+    printf("browser cycle=%u/%u cap=%u/%u deadline=%u/%u fat=%u/%u\n",
+           cycle_ok, cycle_reads, capped_ok, capped_reads,
+           expired_ok, expired_reads, fat_error_ok, retained);
+    fflush(stdout);
+    assert(!cycle_ok && cycle_reads == 2U);
+    assert(!capped_ok && capped_reads == 128U);
+    assert(!expired_ok && expired_reads == 2U);
+    assert(!fat_error_ok && retained == 0U);
+}
+
 int main(void)
 {
     unsigned visits = 0;
@@ -101,6 +200,11 @@ int main(void)
     memcpy(disk[2], "REC00001WAV", 11U);
     wr32(disk[0] + 8U, 3U);
     assert(file_dir_scan(2U, visit, &visits) && visits == 1U);
+    test_browser();
+    geometry = (fat32_geometry_t){
+        .fat_begin = 0U, .data_begin = 1U, .cluster_count = 2U, .sectors_per_cluster = 1U,
+    };
+    memset(disk[1], 0xe5, sizeof(disk[1]));
 
     fail_fat_read = 1U;
     visits = 0U;

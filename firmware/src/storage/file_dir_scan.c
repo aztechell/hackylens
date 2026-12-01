@@ -54,8 +54,8 @@ static void file_dir_lfn_store(const uint8_t *raw, uint16_t *lfn, size_t lfn_uni
     }
 }
 
-uint8_t file_dir_scan(uint32_t directory_cluster,
-                      file_dir_visitor_t visitor, void *context)
+uint8_t file_dir_scan_guarded(uint32_t directory_cluster, file_dir_visitor_t visitor,
+                              file_dir_read_guard_t before_read, void *context)
 {
     uint16_t lfn[FILE_LFN_MAX_UNITS] = {0};
     uint32_t current = directory_cluster;
@@ -75,7 +75,8 @@ uint8_t file_dir_scan(uint32_t directory_cluster,
 
         for(uint8_t sector_index = 0U; sector_index < sectors_per_cluster; sector_index++)
         {
-            if(!sd_card_read_block(base + sector_index, sector))
+            if((before_read && !before_read(context)) ||
+               !sd_card_read_block(base + sector_index, sector))
                 return 0U;
             for(uint16_t offset = 0U; offset < SD_BLOCK_SIZE; offset += 32U)
             {
@@ -124,7 +125,8 @@ uint8_t file_dir_scan(uint32_t directory_cluster,
                     return 1U;
             }
         }
-        if(!fat_read_next_cluster(current, &current))
+        if((before_read && !before_read(context)) ||
+           !fat_read_next_cluster(current, &current))
             return 0U;
         if(current >= FAT32_EOC)
             return 1U;
@@ -139,6 +141,11 @@ uint8_t file_dir_scan(uint32_t directory_cluster,
         }
     }
     return 0U;
+}
+
+uint8_t file_dir_scan(uint32_t directory_cluster, file_dir_visitor_t visitor, void *context)
+{
+    return file_dir_scan_guarded(directory_cluster, visitor, NULL, context);
 }
 
 typedef struct

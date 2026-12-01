@@ -18,12 +18,14 @@ class AudioFilesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="hackylens-fat-dir-") as directory:
             output = Path(directory) / ("scan.exe" if os.name == "nt" else "scan")
             subprocess.run([
-                compiler, "-std=c11", "-Wall", "-Wextra", "-Werror",
+                compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", '-DHACKYLENS_VERSION="host"',
                 f"-I{ROOT / 'firmware/include'}", f"-I{source / 'storage'}",
-                f"-I{source / 'core'}",
+                f"-I{ROOT / 'sdk/include'}", f"-I{source / 'core'}", f"-I{source / 'apps/files'}",
+                f"-I{ROOT / 'firmware/assets'}",
                 str(ROOT / "tests/fat32_dir_scan_harness.c"),
                 str(source / "core/hk_binary.c"), str(source / "core/hk_string.c"),
                 str(source / "storage/fat32_alloc.c"), str(source / "storage/file_dir_scan.c"),
+                str(source / "apps/files/file_dir.c"), str(source / "apps/files/file_browser_state.c"),
                 "-o", str(output),
             ], check=True, cwd=ROOT)
             subprocess.run([str(output)], check=True, timeout=10)
