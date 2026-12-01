@@ -1,0 +1,101 @@
+[
+  {
+    "id": "timer-cadence-start-based-with-elapsed-work",
+    "scenario": "CT-04",
+    "actions": [
+      "timer-period-250", "timer-budget-90", "timer-work-73", "open-a", "advance-900", "poll",
+      "poll", "advance-176", "poll", "advance-1", "poll", "close"
+    ],
+    "check_timestamps": true,
+    "timer_delays_us": [650, 0],
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success",
+      "timer A", "return poll success A success", "return poll success A success", "return poll success A success",
+      "timer A", "return poll success A success",
+      "runtime_close A", "stop A", "retire success", "return close success none success"
+    ]
+  },
+  {
+    "id": "timer-rejects-zero-period-and-budget-separately",
+    "scenario": "CT-04",
+    "actions": ["timer-period-0", "open-a", "timer-period-700", "timer-budget-0", "open-a"],
+    "observations": ["return open-a invalid_argument none success", "return open-a invalid_argument none success"]
+  },
+  {
+    "id": "timer-budget-boundary-allows-requested-close",
+    "scenario": "CT-04",
+    "actions": ["timer-period-700", "timer-budget-125", "timer-work-125", "close-on-timer", "open-a", "advance-700", "poll", "poll"],
+    "timer_delays_us": [0],
+    "close_reasons": [0],
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success",
+      "timer A", "app_close_request timer success", "runtime_close A", "stop A", "retire success",
+      "return poll success none success", "return poll success none success"
+    ]
+  },
+  {
+    "id": "timer-overrun-before-requested-close",
+    "scenario": "CT-04",
+    "actions": ["timer-period-700", "timer-budget-125", "timer-work-126", "close-on-timer", "open-a", "advance-700", "poll", "poll"],
+    "timer_delays_us": [0],
+    "close_reasons": [5],
+    "retained_failure": "deadline",
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success",
+      "timer A", "app_close_request timer success", "runtime_close A", "stop A", "retire success",
+      "return poll deadline none deadline", "return poll success none deadline"
+    ]
+  },
+  {
+    "id": "timer-finish-clock-failure-before-requested-close",
+    "scenario": "CT-04",
+    "actions": ["fail-clock-after-timer", "close-on-timer", "open-a", "advance-500", "poll", "poll"],
+    "timer_delays_us": [0],
+    "close_reasons": [5],
+    "retained_failure": "io",
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success",
+      "timer A", "app_close_request timer success", "runtime_close A", "stop A", "retire success",
+      "return poll io none io", "return poll success none io"
+    ]
+  },
+  {
+    "id": "timer-start-clock-regression-prevents-callback",
+    "scenario": "CT-04",
+    "actions": ["open-a", "advance-500", "regress-clock-at-timer-start", "poll", "poll"],
+    "close_reasons": [5],
+    "retained_failure": "deadline",
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success",
+      "runtime_close A", "stop A", "retire success",
+      "return poll deadline none deadline", "return poll success none deadline"
+    ]
+  },
+  {
+    "id": "timer-finish-clock-regression-before-requested-close",
+    "scenario": "CT-04",
+    "actions": ["regress-clock-after-timer", "close-on-timer", "open-a", "advance-500", "poll", "poll"],
+    "check_timestamps": true,
+    "timer_delays_us": [0],
+    "close_reasons": [5],
+    "retained_failure": "deadline",
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success",
+      "timer A", "app_close_request timer success", "runtime_close A", "stop A", "retire success",
+      "return poll deadline none deadline", "return poll success none deadline"
+    ]
+  },
+  {
+    "id": "timer-callback-error-before-close-and-clock-check",
+    "scenario": "CT-04",
+    "actions": ["fail-timer-callback", "fail-clock-after-timer", "close-on-timer", "open-a", "advance-500", "poll", "poll"],
+    "timer_delays_us": [0],
+    "close_reasons": [4],
+    "retained_failure": "limit",
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success",
+      "timer A", "app_close_request timer success", "runtime_close A", "stop A", "retire success",
+      "return poll limit none limit", "return poll success none limit"
+    ]
+  }
+]

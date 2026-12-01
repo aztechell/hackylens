@@ -267,7 +267,6 @@ static hk_result_t poll_tick(hk_app_switch_t *switcher, uint64_t now_us)
 {
     hk_app_event_t event = {0};
     uint64_t started_us;
-    uint64_t finished_us;
     hk_result_t result;
 
     if(now_us < switcher->next_tick_us)
@@ -275,6 +274,8 @@ static hk_result_t poll_tick(hk_app_switch_t *switcher, uint64_t now_us)
     result = switcher->ops.now_us(switcher->ops.user, &started_us);
     if(result != HK_OK)
         return close_on_failure(switcher, HK_APP_STOP_DEADLINE, result);
+    if(started_us < now_us)
+        return close_on_failure(switcher, HK_APP_STOP_DEADLINE, HK_ERR_DEADLINE_EXCEEDED);
     event.kind = HK_APP_EVENT_TIMER;
     event.timestamp_us = started_us;
     event.data.timer.scheduled_us = switcher->next_tick_us;
@@ -282,12 +283,6 @@ static hk_result_t poll_tick(hk_app_switch_t *switcher, uint64_t now_us)
     result = dispatch_event(switcher, &event);
     if(result != HK_OK || !has_active(switcher))
         return result;
-    result = switcher->ops.now_us(switcher->ops.user, &finished_us);
-    if(result != HK_OK)
-        return close_on_failure(switcher, HK_APP_STOP_DEADLINE, result);
-    if(finished_us < started_us ||
-       finished_us - started_us > switcher->active->limits.tick_budget_us)
-        return close_on_failure(switcher, HK_APP_STOP_DEADLINE, HK_ERR_DEADLINE_EXCEEDED);
     if(started_us > UINT64_MAX - switcher->active->limits.tick_interval_us)
         return close_on_failure(switcher, HK_APP_STOP_DEADLINE, HK_ERR_LIMIT);
     switcher->next_tick_us =

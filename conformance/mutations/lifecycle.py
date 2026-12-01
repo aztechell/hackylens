@@ -9,6 +9,12 @@ from conformance.mutations import experiment
 
 
 MUTATIONS = {
+    "skip-timer-validation-on-app-close": (
+        "if(result == HK_OK && event && event->kind == HK_APP_EVENT_TIMER)",
+        "if(result == HK_OK && event && event->kind == HK_APP_EVENT_TIMER && !runtime->close_requested)",
+        {"timer-overrun-before-requested-close", "timer-finish-clock-failure-before-requested-close",
+         "timer-finish-clock-regression-before-requested-close"},
+    ),
     "allow-event-sequence-wrap": (
         "if(runtime->event_sequence == UINT64_MAX - 1U)",
         "if(0U && runtime->event_sequence == UINT64_MAX - 1U)",

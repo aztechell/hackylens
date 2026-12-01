@@ -272,12 +272,20 @@ static hk_result_t fake_deadline(
     return HK_OK;
 }
 
+static hk_result_t fake_now(void *user, uint64_t *value)
+{
+    (void)user;
+    *value = 0U;
+    return HK_OK;
+}
+
 static int reset_fixture(fixture_t *fixture, hk_app_runtime_t *runtime)
 {
     static const hk_app_runtime_ops_t ops_template = {
         .prepare = fake_prepare,
         .cleanup = fake_cleanup,
         .deadline_after_us = fake_deadline,
+        .now_us = fake_now,
     };
     hk_app_runtime_ops_t ops = ops_template;
 

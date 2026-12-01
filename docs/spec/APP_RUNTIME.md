@@ -160,12 +160,14 @@ After successful `start`, the runtime reads monotonic time through the same
 composed public Time Capability and sets the first due time to
 `now + limits.tick_interval_us`. When due, it dispatches one ordered Timer event
 with scheduled and observed monotonic times. There is no separate `tick`
-callback. It measures that Timer-event callback against
-`limits.tick_budget_us`. There is no catch-up loop: after successful completion
-the next due time is `callback_started_now + tick_interval_us`. Clock failure,
-backward time, arithmetic overflow, or elapsed budget excess terminates the app
-with `HK_APP_STOP_DEADLINE`; the deadline is not refreshed into retries. Cadence and callback budget are
-independent: QR may legitimately spend more than one period decoding a frame.
+callback. It measures a successful Timer-event callback against
+`limits.tick_budget_us` before honoring an app close request. A callback error
+remains the terminal cause when the callback itself fails. After a successful
+callback that keeps the app running, the next due time is
+`callback_started_now + tick_interval_us`, even when periods were missed.
+Clock failure, backward time, arithmetic overflow, or elapsed budget excess
+terminates the app with `HK_APP_STOP_DEADLINE`. Cadence and callback budget are
+independent. QR may spend more than one period decoding a frame.
 
 ## Render and invalidation
 

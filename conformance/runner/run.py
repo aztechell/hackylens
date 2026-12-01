@@ -22,6 +22,7 @@ LIFECYCLE_DISPATCH_FIXTURE = ROOT / "conformance/fixtures/lifecycle_dispatch.jso
 LIFECYCLE_SCOPE_FIXTURE = ROOT / "conformance/fixtures/lifecycle_scope.json"
 LIFECYCLE_WAKEUP_FIXTURE = ROOT / "conformance/fixtures/lifecycle_wakeup.json"
 LIFECYCLE_EVENT_FIXTURE = ROOT / "conformance/fixtures/lifecycle_event.json"
+LIFECYCLE_TIMER_FIXTURE = ROOT / "conformance/fixtures/lifecycle_timer.json"
 COMPOSITION_FIXTURE = ROOT / "conformance/fixtures/composition.json"
 ADMISSION_FIXTURE = ROOT / "conformance/fixtures/composition_admission.json"
 LIGHTS_FIXTURE = ROOT / "conformance/fixtures/lights.json"
@@ -142,6 +143,7 @@ def score(bundle: Path) -> dict:
                 "lifecycle_scope": LIFECYCLE_SCOPE_FIXTURE,
                 "lifecycle_wakeup": LIFECYCLE_WAKEUP_FIXTURE,
                 "lifecycle_event": LIFECYCLE_EVENT_FIXTURE,
+                "lifecycle_timer": LIFECYCLE_TIMER_FIXTURE,
                 "external_link": LINK_FIXTURE,
                 "shared_script": SCRIPT_FIXTURE, "script_runtime": SCRIPT_RUNTIME_FIXTURE}
     if "CT-09" not in fixture_digests or not set(fixture_digests) <= set(fixtures):
@@ -194,7 +196,7 @@ def score(bundle: Path) -> dict:
         checks_by_scenario["CT-02"].extend(score_case(case, bundle / "traces", limits, composition.check)
                                           for case in read_json(ADMISSION_FIXTURE))
     lifecycle_groups = ("lifecycle", "lifecycle_faults", "lifecycle_dispatch", "lifecycle_scope", "lifecycle_wakeup",
-                        "lifecycle_event")
+                        "lifecycle_event", "lifecycle_timer")
     for groups, oracle, check_limits in ((lifecycle_groups, lifecycle.check, manifest["limits"].get("Lifecycle", {})),
                                          (("external_link",), external_link.check, limits),
                                          (("shared_script",), shared_script.check, limits),
@@ -211,6 +213,8 @@ def score(bundle: Path) -> dict:
                 violations["LIF-09"].append(check["id"])
             elif "back_sequences" in case and check["status"] == "FAIL":
                 violations["LIF-03"].append(check["id"])
+            elif case["scenario"] == "CT-04" and check["status"] == "FAIL":
+                violations["LIF-04"].append(check["id"])
     observed = {identity for scenario, checks in checks_by_scenario.items()
                 if any(check["status"] in {"PASS", "FAIL"} for check in checks)
                 for identity in OBSERVATIONS[scenario]}

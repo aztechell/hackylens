@@ -28,6 +28,7 @@ LIFECYCLE_DISPATCH_FIXTURE = ROOT / "conformance/fixtures/lifecycle_dispatch.jso
 LIFECYCLE_SCOPE_FIXTURE = ROOT / "conformance/fixtures/lifecycle_scope.json"
 LIFECYCLE_WAKEUP_FIXTURE = ROOT / "conformance/fixtures/lifecycle_wakeup.json"
 LIFECYCLE_EVENT_FIXTURE = ROOT / "conformance/fixtures/lifecycle_event.json"
+LIFECYCLE_TIMER_FIXTURE = ROOT / "conformance/fixtures/lifecycle_timer.json"
 LIGHTS_FIXTURE = ROOT / "conformance/fixtures/lights.json"
 LINK_FIXTURE = ROOT / "conformance/fixtures/external_link.json"
 SCRIPT_FIXTURE = ROOT / "conformance/fixtures/shared_script.json"
@@ -140,7 +141,8 @@ def collect(destination: Path, *, time_only: bool = False,
             compile_trace(compiler, [*flags, *LIFECYCLE_LINKER_FLAGS], runtime_executable, includes,
                           runtime_inputs.values())
             for fixture in (LIFECYCLE_FIXTURE, LIFECYCLE_FAULTS_FIXTURE, LIFECYCLE_DISPATCH_FIXTURE,
-                            LIFECYCLE_SCOPE_FIXTURE, LIFECYCLE_WAKEUP_FIXTURE, LIFECYCLE_EVENT_FIXTURE):
+                            LIFECYCLE_SCOPE_FIXTURE, LIFECYCLE_WAKEUP_FIXTURE, LIFECYCLE_EVENT_FIXTURE,
+                            LIFECYCLE_TIMER_FIXTURE):
                 lifecycle = json.loads(fixture.read_text(encoding="utf-8"))
                 run_cases(runtime_executable, lifecycle, lambda case: case["actions"], trace_dir)
                 fixtures[fixture.stem] = sha256(fixture)

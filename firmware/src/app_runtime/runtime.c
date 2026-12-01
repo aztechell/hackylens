@@ -363,16 +363,39 @@ hk_result_t hk_app_runtime_stop_with_result(
     return terminate_running(runtime, reason);
 }
 
+static hk_result_t timer_budget_result(hk_app_runtime_t *runtime, uint64_t started_us)
+{
+    uint64_t finished_us;
+    hk_result_t result;
+
+    if(!runtime->ops.now_us)
+        return HK_ERR_INVALID_STATE;
+    result = runtime->ops.now_us(runtime->ops.user, &finished_us);
+    if(result != HK_OK)
+        return result;
+    if(finished_us < started_us ||
+       finished_us - started_us > runtime->descriptor->limits.tick_budget_us)
+        return HK_ERR_DEADLINE_EXCEEDED;
+    return HK_OK;
+}
+
 static hk_result_t dispatch_result(
     hk_app_runtime_t *runtime,
-    hk_result_t callback_status)
+    hk_result_t callback_status,
+    const hk_app_event_t *event)
 {
     hk_result_t result = finish_callback(runtime, callback_status);
+    hk_app_stop_reason_t reason = HK_APP_STOP_CALLBACK_FAILED;
 
+    if(result == HK_OK && event && event->kind == HK_APP_EVENT_TIMER)
+    {
+        result = timer_budget_result(runtime, event->data.timer.now_us);
+        reason = HK_APP_STOP_DEADLINE;
+    }
     if(result != HK_OK)
     {
         retain_error(runtime, result);
-        (void)terminate_running(runtime, HK_APP_STOP_CALLBACK_FAILED);
+        (void)terminate_running(runtime, reason);
         return result;
     }
     if(runtime->close_requested)
@@ -419,7 +442,8 @@ hk_result_t hk_app_runtime_event(
     runtime->last_event_timestamp_us = ordered_event.timestamp_us;
     runtime->stage = HK_APP_STAGE_RUNNING;
     return dispatch_result(
-        runtime, runtime->descriptor->entry->event(&runtime->context, &ordered_event));
+        runtime, runtime->descriptor->entry->event(&runtime->context, &ordered_event),
+        &ordered_event);
 }
 
 hk_result_t hk_app_runtime_render(
@@ -435,7 +459,7 @@ hk_result_t hk_app_runtime_render(
     runtime->stage = HK_APP_STAGE_RUNNING;
     (void)enter_callback(runtime);
     return dispatch_result(
-        runtime, runtime->descriptor->entry->render(&runtime->context, surface));
+        runtime, runtime->descriptor->entry->render(&runtime->context, surface), NULL);
 }
 
 hk_app_runtime_state_t hk_app_runtime_state(const hk_app_runtime_t *runtime)

@@ -12,6 +12,7 @@ static hk_result_t (*prepare_next)(void *, const hk_app_t *);
 static hk_result_t (*cleanup_next)(void *, hk_deadline_t);
 static hk_result_t (*deadline_next)(void *, uint64_t, hk_deadline_t *);
 static hk_result_t (*switch_clock_next)(void *, uint64_t *);
+static hk_result_t (*runtime_clock_next)(void *, uint64_t *);
 static hk_result_t (*present_next)(void *, hk_deadline_t);
 static hk_app_wakeup_token_t saved_wakeup;
 static hk_app_wakeup_token_t prior_wakeup;
@@ -22,12 +23,17 @@ static int fail_event;
 static int close_during_start;
 static int media_during_start;
 static int close_during_media;
-static int timer_overrun;
+static uint64_t timer_work_us;
 static int fail_deadline;
 static int stop_overrun;
 static int probe_saved_context;
 static int fail_switch_clock;
 static int fail_clock_after_timer;
+static int fail_next_clock;
+static int regress_clock_at_timer_start;
+static int regress_clock_after_timer;
+static int close_on_timer;
+static int fail_timer_callback;
 static int fail_close_event;
 static int fail_stop;
 static int fail_render;
@@ -85,12 +91,29 @@ static hk_result_t create_deadline(void *user, uint64_t budget, hk_deadline_t *d
 
 static hk_result_t read_switch_clock(void *user, uint64_t *now)
 {
-    if(fail_switch_clock)
+    if(fail_switch_clock || fail_next_clock)
     {
         fail_switch_clock = 0;
+        fail_next_clock = 0;
         return HK_ERR_IO;
     }
-    return switch_clock_next(user, now);
+    hk_result_t result = switch_clock_next(user, now);
+    if(result == HK_OK && regress_clock_at_timer_start)
+    {
+        regress_clock_at_timer_start = 0;
+        --*now;
+    }
+    return result;
+}
+
+static hk_result_t read_runtime_clock(void *user, uint64_t *now)
+{
+    if(fail_next_clock)
+    {
+        fail_next_clock = 0;
+        return HK_ERR_IO;
+    }
+    return runtime_clock_next(user, now);
 }
 
 static hk_result_t present(void *user, hk_deadline_t deadline)
@@ -188,10 +211,18 @@ static hk_result_t event(const hk_app_context_t *context, const hk_app_event_t *
     if(input->kind == HK_APP_EVENT_RUNTIME_CLOSE)
         printf(",\"reason\":%u", (unsigned)input->data.close.reason);
     puts("}");
-    if(fail_clock_after_timer && input->kind == HK_APP_EVENT_TIMER)
-        fail_switch_clock = 1;
-    if(timer_overrun && input->kind == HK_APP_EVENT_TIMER)
-        return hk_app_runtime_host_advance_us(&host, 101);
+    if(input->kind == HK_APP_EVENT_TIMER)
+    {
+        if(close_on_timer)
+            request_app_close(context, "timer");
+        if(fail_clock_after_timer)
+            fail_next_clock = 1;
+        if(fail_timer_callback)
+            return HK_ERR_LIMIT;
+        if(regress_clock_after_timer)
+            return hk_app_runtime_host_set_now_us(&host, input->data.timer.now_us - 1U);
+        return timer_work_us ? hk_app_runtime_host_advance_us(&host, timer_work_us) : HK_OK;
+    }
     if(input->kind == HK_APP_EVENT_RUNTIME_CLOSE)
     {
         scope_trace_probe(context, "notification");
@@ -284,9 +315,11 @@ int main(int argc, char **argv)
     prepare_next = runtime->ops.prepare;
     cleanup_next = runtime->ops.cleanup;
     deadline_next = runtime->ops.deadline_after_us;
+    runtime_clock_next = runtime->ops.now_us;
     runtime->ops.prepare = prepare;
     runtime->ops.cleanup = cleanup;
     runtime->ops.deadline_after_us = create_deadline;
+    runtime->ops.now_us = read_runtime_clock;
     if(hk_app_runtime_init(&competing_runtime, &runtime->ops, runtime->teardown_budget_us) != HK_OK)
         return 2;
     switch_clock_next = switcher->ops.now_us;
@@ -373,6 +406,41 @@ int main(int argc, char **argv)
             fail_clock_after_timer = 1;
             continue;
         }
+        if(strcmp(action, "regress-clock-at-timer-start") == 0)
+        {
+            regress_clock_at_timer_start = 1;
+            continue;
+        }
+        if(strcmp(action, "regress-clock-after-timer") == 0)
+        {
+            regress_clock_after_timer = 1;
+            continue;
+        }
+        if(strcmp(action, "close-on-timer") == 0)
+        {
+            close_on_timer = 1;
+            continue;
+        }
+        if(strcmp(action, "fail-timer-callback") == 0)
+        {
+            fail_timer_callback = 1;
+            continue;
+        }
+        if(strncmp(action, "timer-period-", 13) == 0)
+        {
+            app_a.limits.tick_interval_us = (uint32_t)strtoul(action + 13, NULL, 10);
+            continue;
+        }
+        if(strncmp(action, "timer-budget-", 13) == 0)
+        {
+            app_a.limits.tick_budget_us = (uint32_t)strtoul(action + 13, NULL, 10);
+            continue;
+        }
+        if(strncmp(action, "timer-work-", 11) == 0)
+        {
+            timer_work_us = strtoumax(action + 11, NULL, 10);
+            continue;
+        }
         if(strcmp(action, "close-during-start") == 0)
         {
             close_during_start = 1;
@@ -416,7 +484,7 @@ int main(int argc, char **argv)
         }
         if(strcmp(action, "overrun-timer") == 0)
         {
-            timer_overrun = 1;
+            timer_work_us = 101U;
             continue;
         }
         if(strcmp(action, "fail-deadline-clock") == 0)
