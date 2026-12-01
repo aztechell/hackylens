@@ -546,39 +546,24 @@ uint8_t hal_spi_fifo_send_bytes(uint8_t device, uint8_t chip_select,
                                          deadline);
 }
 
-uint8_t hal_spi_fifo_xfer_u8(uint8_t device, uint8_t out)
-{
-    volatile spi_t *spi = hal_spi_regs(device);
-    if(!spi)
-        return 0xFF;
-
-    while(spi->txflr >= 32)
-        ;
-    spi->dr[0] = out;
-    while(spi->rxflr == 0)
-        ;
-    return (uint8_t)spi->dr[0];
-}
-
 static uint8_t fifo_transfer_bytes(uint8_t device, const uint8_t *tx, uint8_t *rx,
                                    size_t size, uint64_t deadline_us)
 {
     volatile spi_t *spi = hal_spi_regs(device);
     size_t sent = 0U;
     size_t received = 0U;
+    uint32_t stalled_polls = 0U;
+    const uint32_t max_stalled_polls = 65536U;
     if(!spi || (!tx && !rx))
         return 0U;
 
     while(received < size)
     {
         size_t available = spi->rxflr;
+        const size_t sent_before = sent;
+        const size_t received_before = received;
         if(available > sent - received || hal_time_us() >= deadline_us)
-        {
-            /* Clear queued dummy frames and stale RX data before the retry. */
-            spi->ssienr = 0U;
-            spi->ssienr = 1U;
-            return 0U;
-        }
+            break;
         while(available--)
         {
             uint8_t byte = (uint8_t)spi->dr[0];
@@ -589,14 +574,36 @@ static uint8_t fifo_transfer_bytes(uint8_t device, const uint8_t *tx, uint8_t *r
 
         /* Count every queued or in-flight frame against the RX FIFO capacity. */
         size_t room = 32U - (sent - received);
+        size_t fifo_used = spi->txflr;
+        if(fifo_used > 32U)
+            break;
+        if(room > 32U - fifo_used)
+            room = 32U - fifo_used;
         while(room && sent < size)
         {
             spi->dr[0] = tx ? tx[sent] : 0xffU;
             sent++;
             room--;
         }
+        if(sent != sent_before || received != received_before)
+            stalled_polls = 0U;
+        else if(++stalled_polls == max_stalled_polls)
+            break;
     }
-    return 1U;
+    if(received == size)
+        return 1U;
+    /* Clear queued frames and stale RX data before the retry. */
+    spi->ssienr = 0U;
+    spi->ssienr = 1U;
+    return 0U;
+}
+
+uint8_t hal_spi_fifo_xfer_u8(uint8_t device, uint8_t out, uint8_t *received)
+{
+    uint64_t now = hal_time_us();
+    if(!received || now >= UINT64_MAX - HAL_SPI_FIFO_TIMEOUT_US)
+        return 0U;
+    return fifo_transfer_bytes(device, &out, received, 1U, now + HAL_SPI_FIFO_TIMEOUT_US);
 }
 
 uint8_t hal_spi_fifo_read_bytes(uint8_t device, uint8_t *data, size_t size,

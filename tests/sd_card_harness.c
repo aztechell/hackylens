@@ -1,5 +1,6 @@
 #include <assert.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include "../firmware/src/config/sd_config.h"
 #include "../firmware/src/drivers/sd_spi.h"
@@ -17,6 +18,12 @@ static uint8_t retry_only;
 static uint8_t removed;
 static uint8_t writing;
 static uint8_t write_timeout;
+static uint8_t frozen_wait;
+static unsigned wait_polls;
+static unsigned total_wait_polls;
+static unsigned rescue_polls;
+static uint8_t fail_ready_transport;
+static unsigned started_commands;
 static unsigned write_payloads;
 static uint8_t verify_sector[SD_BLOCK_SIZE];
 
@@ -37,19 +44,34 @@ void sd_spi_cs_low(void)
 {
     assert(speed == (attempts ? SD_RUN_CLK_HZ / 2U : SD_RUN_CLK_HZ));
     selected = 1U;
-    position = payload_left = 0U;
+    position = payload_left = wait_polls = 0U;
     attempts++;
     command_us = now_us;
 }
 
-uint8_t sd_spi_xfer(uint8_t out)
+int sd_spi_xfer(uint8_t out)
 {
-    now_us += 3U;
+    if(!frozen_wait)
+        now_us += 3U;
     if(!selected || removed)
         return 0xffU;
     uint32_t step = position++;
+    if(fail_ready_transport && step == 1U)
+        return -1;
+    if((frozen_wait == 1U && step >= 1U) ||
+       (frozen_wait == 2U && step >= 9U))
+    {
+        total_wait_polls++;
+        /* Let the old implementation stop eventually so the oracle can report it. */
+        if(++wait_polls == rescue_polls)
+            now_us += SD_WRITE_TIMEOUT_US;
+        return frozen_wait == 1U ? 0U : 0xffU;
+    }
     if(step == 2U)
+    {
         assert(out == (0x40U | (writing == 2U ? 25U : writing ? 24U : 17U)));
+        started_commands++;
+    }
     if(step < 8U)
         return 0xffU;
     if(step == 8U)
@@ -88,7 +110,10 @@ uint8_t sd_spi_read_bytes(uint8_t *data, size_t size, uint64_t deadline_us)
     for(size_t i = 0U; i < size; i++)
     {
         assert(now_us < deadline_us);
-        data[i] = sd_spi_xfer(0xffU);
+        int reply = sd_spi_xfer(0xffU);
+        if(reply < 0)
+            return 0U;
+        data[i] = (uint8_t)reply;
     }
     return 1U;
 }
@@ -126,6 +151,10 @@ static void reset(void)
     retry_only = removed = 0U;
     writing = write_timeout = 0U;
     write_payloads = 0U;
+    frozen_wait = 0U;
+    total_wait_polls = rescue_polls = 0U;
+    fail_ready_transport = 0U;
+    started_commands = 0U;
 }
 
 int main(void)
@@ -150,6 +179,30 @@ int main(void)
     removed = 1U;
     assert(!sd_card_read_block(42U, sector) && attempts == 2U);
     assert(now_us < 5000U);
+
+    reset();
+    frozen_wait = 1U;
+    rescue_polls = 150000U;
+    uint8_t ready_result = sd_card_read_block(42U, sector);
+    unsigned ready_polls = total_wait_polls;
+    assert(!selected && speed == SD_RUN_CLK_HZ);
+
+    reset();
+    frozen_wait = 2U;
+    rescue_polls = 80000U;
+    uint8_t token_result = sd_card_read_block(42U, sector);
+    unsigned token_polls = total_wait_polls;
+    assert(!selected && speed == SD_RUN_CLK_HZ);
+    printf("frozen_sd ready=%u/%u token=%u/%u\n", ready_result, ready_polls, token_result, token_polls);
+    fflush(stdout);
+    assert(!ready_result && ready_polls == 262144U);
+    assert(!token_result && token_polls == 131072U);
+
+    reset();
+    fail_ready_transport = 1U;
+    assert(!sd_card_read_block(42U, sector));
+    assert(attempts == 2U && started_commands == 0U && !selected && speed == SD_RUN_CLK_HZ);
+    printf("sd_transport rejected_before_command=%u attempts=%u\n", !started_commands, attempts);
 
     for(unsigned i = 0U; i < sizeof(sector); i++)
         sector[i] = (uint8_t)i;

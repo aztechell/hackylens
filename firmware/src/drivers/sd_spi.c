@@ -21,9 +21,10 @@ void sd_spi_config(uint32_t hz)
     hal_spi_fifo_config(SD_SPI, hz, SD_SPI_CS);
 }
 
-uint8_t sd_spi_xfer(uint8_t out)
+int sd_spi_xfer(uint8_t out)
 {
-    return hal_spi_fifo_xfer_u8(SD_SPI, out);
+    uint8_t received;
+    return hal_spi_fifo_xfer_u8(SD_SPI, out, &received) ? received : -1;
 }
 
 uint8_t sd_spi_read_bytes(uint8_t *data, size_t size, uint64_t deadline_us)

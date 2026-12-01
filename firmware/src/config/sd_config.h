@@ -8,6 +8,9 @@
 #define SD_READ_TIMEOUT_US 100000U
 #define SD_BLOCK_TRANSFER_TIMEOUT_US 20000U
 #define SD_WRITE_TIMEOUT_US 250000U
+/* Fallbacks for a stalled clock. At 4 MHz each full byte takes at least 2 us. */
+#define SD_READY_MAX_POLLS 131072U
+#define SD_READ_TOKEN_MAX_POLLS 65536U
 #define SD_POLL_MOUNTED_TICKS 50
 #define SD_POLL_UNMOUNTED_TICKS 100
 #define SD_USAGE_SECTORS_PER_TICK 12U

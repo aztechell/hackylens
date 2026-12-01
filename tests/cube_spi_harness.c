@@ -15,7 +15,17 @@ static unsigned dma_hang, dma_busy, dma_calls, dma_disables;
 static uint32_t captured[240U * 240U];
 static size_t captured_count;
 static uint64_t fake_time = 1U;
-uint64_t hal_time_us(void) { return dma_busy ? ++fake_time : fake_time; }
+static unsigned inject_sd_byte;
+static unsigned sd_clock_reads;
+uint64_t hal_time_us(void)
+{
+    if(inject_sd_byte && ++sd_clock_reads == 3U)
+    {
+        cube_spi_registers[1].dr[0] = 0xa5U;
+        cube_spi_registers[1].rxflr = 1U;
+    }
+    return dma_busy ? ++fake_time : fake_time;
+}
 int dmac_is_idle(unsigned channel) { assert(channel == 0U); return !dma_busy; }
 void dmac_channel_disable(unsigned channel)
 { assert(channel == 0U); dma_busy = 0U; dma_disables++; }
@@ -141,6 +151,23 @@ int main(void)
     assert(hal_spi_fifo_tx_begin_until(0U, 3U, 100U));
     assert(cube_spi_registers[0].ser == 8U);
     hal_spi_fifo_tx_abort(0U);
+    {
+        uint8_t received = 0x42U;
+        spi_t *registers = &cube_spi_registers[1];
+        registers->txflr = 32U;
+        registers->dr[0] = 0x77U;
+        assert(!hal_spi_fifo_xfer_u8(1U, 0xffU, &received));
+        assert(received == 0x42U && registers->dr[0] == 0x77U);
+        registers->txflr = 0U;
+        assert(!hal_spi_fifo_xfer_u8(1U, 0xffU, &received));
+        assert(received == 0x42U && registers->ssienr == 1U);
+        assert(!hal_spi_fifo_read_bytes(1U, &received, 1U, fake_time + 100U));
+        assert(received == 0x42U);
+        inject_sd_byte = 1U;
+        assert(hal_spi_fifo_xfer_u8(1U, 0xffU, &received) && received == 0xa5U);
+        inject_sd_byte = 0U;
+        puts("SD_FIFO_OK frozen TX-full RX-empty bulk-wait and successful byte");
+    }
     puts("CUBE_SPI_OK command8 data8 pixel16 preserve-clock octal-frame-format");
     return 0;
 }

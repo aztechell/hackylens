@@ -18,49 +18,79 @@ static void sd_deselect(void)
     sd_spi_xfer(0xFF);
 }
 
+static uint8_t sd_wait_window_open(uint64_t start, uint64_t duration)
+{
+    uint64_t now = hal_time_us();
+    return now >= start && now - start < duration;
+}
+
+static uint8_t sd_block_deadline(uint64_t *deadline)
+{
+    uint64_t now = hal_time_us();
+    if(now >= UINT64_MAX - SD_BLOCK_TRANSFER_TIMEOUT_US)
+        return 0U;
+    *deadline = now + SD_BLOCK_TRANSFER_TIMEOUT_US;
+    return 1U;
+}
+
 static uint8_t sd_wait_ready(void)
 {
-    uint64_t deadline = hal_time_us() + SD_WRITE_TIMEOUT_US;
-    do
+    uint64_t start = hal_time_us();
+
+    for(uint32_t i = 0U; i < SD_READY_MAX_POLLS &&
+        sd_wait_window_open(start, SD_WRITE_TIMEOUT_US); i++)
     {
-        if(sd_spi_xfer(0xFF) == 0xFF)
-            return 1;
-    } while(hal_time_us() < deadline);
-    return 0;
+        int reply = sd_spi_xfer(0xFF);
+        if(reply == 0xFF)
+            return 1U;
+        if(reply < 0)
+            break;
+    }
+    return 0U;
 }
 
 static uint8_t sd_command(uint8_t cmd, uint32_t arg, uint8_t crc, uint8_t *extra, uint8_t extra_len, uint8_t release)
 {
     uint8_t r1 = 0xFF;
+    const uint8_t packet[] = {
+        (uint8_t)(0x40U | cmd), (uint8_t)(arg >> 24), (uint8_t)(arg >> 16),
+        (uint8_t)(arg >> 8), (uint8_t)arg, crc,
+    };
 
     sd_spi_cs_low();
-    sd_spi_xfer(0xFF);
-    if(cmd != 0 && !sd_wait_ready())
-    {
-        if(release)
-            sd_deselect();
-        return 0xFF;
-    }
-    sd_spi_xfer((uint8_t)(0x40U | cmd));
-    sd_spi_xfer((uint8_t)(arg >> 24));
-    sd_spi_xfer((uint8_t)(arg >> 16));
-    sd_spi_xfer((uint8_t)(arg >> 8));
-    sd_spi_xfer((uint8_t)arg);
-    sd_spi_xfer(crc);
+    if(sd_spi_xfer(0xFF) < 0 || (cmd != 0 && !sd_wait_ready()))
+        goto done;
+    for(size_t i = 0; i < sizeof(packet); i++)
+        if(sd_spi_xfer(packet[i]) < 0)
+            goto done;
 
     for(uint16_t i = 0; i < SD_CMD_TIMEOUT; i++)
     {
-        r1 = sd_spi_xfer(0xFF);
-        if((r1 & 0x80U) == 0)
+        int reply = sd_spi_xfer(0xFF);
+        if(reply < 0)
+            goto done;
+        if(!(reply & 0x80U))
+        {
+            r1 = (uint8_t)reply;
             break;
+        }
     }
 
-    if(extra && extra_len)
+    if(r1 != 0xFF && extra)
     {
         for(uint8_t i = 0; i < extra_len; i++)
-            extra[i] = sd_spi_xfer(0xFF);
+        {
+            int reply = sd_spi_xfer(0xFF);
+            if(reply < 0)
+            {
+                r1 = 0xFF;
+                break;
+            }
+            extra[i] = (uint8_t)reply;
+        }
     }
 
+done:
     if(release)
         sd_deselect();
     return r1;
@@ -77,62 +107,62 @@ static uint8_t sd_read_block_once(uint32_t lba, uint8_t *dst)
         return 0;
     }
 
-    uint64_t deadline = hal_time_us() + SD_READ_TIMEOUT_US;
-    do
+    uint64_t start = hal_time_us();
+    for(uint32_t i = 0U; i < SD_READ_TOKEN_MAX_POLLS &&
+        sd_wait_window_open(start, SD_READ_TIMEOUT_US); i++)
     {
-        uint8_t token = sd_spi_xfer(0xFF);
+        int token = sd_spi_xfer(0xFF);
         if(token == 0xFE)
         {
-            uint8_t result = sd_spi_read_bytes(dst, SD_BLOCK_SIZE,
-                                               hal_time_us() + SD_BLOCK_TRANSFER_TIMEOUT_US);
-            if(result)
-            {
-                sd_spi_xfer(0xFF);
-                sd_spi_xfer(0xFF);
-            }
+            uint64_t deadline;
+            uint8_t result = sd_block_deadline(&deadline) &&
+                sd_spi_read_bytes(dst, SD_BLOCK_SIZE, deadline) &&
+                sd_spi_xfer(0xFF) >= 0 && sd_spi_xfer(0xFF) >= 0;
             sd_deselect();
             return result;
         }
-        if(token && token < 0x10U)
+        if(token < 0 || (token && token < 0x10))
             break;
-    } while(hal_time_us() < deadline);
+    }
 
     sd_deselect();
     return 0;
 }
 
-static void sd_retry_bus(void)
+static uint8_t sd_retry_bus(void)
 {
     sd_spi_cs_high();
     sd_spi_config(SD_RUN_CLK_HZ / 2U);
     for(uint8_t i = 0U; i < 8U; i++)
-        sd_spi_xfer(0xFF);
+        if(sd_spi_xfer(0xFF) < 0)
+            return 0U;
+    return 1U;
 }
 
 uint8_t sd_card_read_block(uint32_t lba, uint8_t *dst)
 {
     if(sd_read_block_once(lba, dst))
         return 1U;
-    sd_retry_bus();
-    uint8_t result = sd_read_block_once(lba, dst);
+    uint8_t result = sd_retry_bus() && sd_read_block_once(lba, dst);
     sd_spi_config(SD_RUN_CLK_HZ);
     return result;
 }
 
 static uint8_t sd_write_payload(uint8_t token, const uint8_t *src)
 {
-    sd_spi_xfer(0xFF);
-    sd_spi_xfer(token);
-    if(!sd_spi_write_bytes(src, SD_BLOCK_SIZE, hal_time_us() + SD_BLOCK_TRANSFER_TIMEOUT_US))
+    uint64_t deadline;
+    if(sd_spi_xfer(0xFF) < 0 || sd_spi_xfer(token) < 0 ||
+       !sd_block_deadline(&deadline) || !sd_spi_write_bytes(src, SD_BLOCK_SIZE, deadline) ||
+       sd_spi_xfer(0xFF) < 0 || sd_spi_xfer(0xFF) < 0)
         return 0xffU;
-    sd_spi_xfer(0xFF);
-    sd_spi_xfer(0xFF);
 
     for(uint8_t i = 0; i < 64; i++)
     {
-        uint8_t response = sd_spi_xfer(0xFF);
+        int response = sd_spi_xfer(0xFF);
+        if(response < 0)
+            break;
         if(response != 0xffU)
-            return response;
+            return (uint8_t)response;
     }
     return 0xffU;
 }
@@ -186,8 +216,7 @@ static uint8_t sd_write_block(uint32_t lba, const uint8_t *src, uint8_t verify)
 {
     if(sd_write_block_checked(lba, src, verify))
         return 1U;
-    sd_retry_bus();
-    uint8_t result = sd_write_block_checked(lba, src, verify);
+    uint8_t result = sd_retry_bus() && sd_write_block_checked(lba, src, verify);
     sd_spi_config(SD_RUN_CLK_HZ);
     return result;
 }
@@ -223,12 +252,9 @@ uint8_t sd_card_write_run(uint32_t lba, uint16_t count,
                 written++;
             }
             uint8_t ready = sd_wait_ready();
-            if(ready)
-            {
-                sd_spi_xfer(0xfdU); /* SPI Stop Tran token for CMD25. */
-                sd_spi_xfer(0xffU);
-                ready = sd_wait_ready();
-            }
+            /* SPI Stop Tran token for CMD25. */
+            ready = ready && sd_spi_xfer(0xfdU) >= 0 &&
+                sd_spi_xfer(0xffU) >= 0 && sd_wait_ready();
             sd_deselect();
             if(written == count && ready)
                 return 1U;
@@ -260,7 +286,8 @@ uint8_t sd_card_init(void)
     sd_spi_board_init(SD_INIT_CLK_HZ);
 
     for(uint8_t i = 0; i < 12; i++)
-        sd_spi_xfer(0xFF);
+        if(sd_spi_xfer(0xFF) < 0)
+            return 0U;
 
     r1 = sd_command(0, 0, 0x95, NULL, 0, 1);
     if(r1 != 0x01)
@@ -290,10 +317,12 @@ uint8_t sd_card_init(void)
     }
 
     r1 = sd_command(58, 0, 0x01, ocr, sizeof(ocr), 1);
+    if(r1 == 0xFFU)
+        return 0U;
     if(r1 == 0x00 && (ocr[0] & 0x40U))
         fat32_card_set_sdhc(1);
-    if(!fat32_card_is_sdhc())
-        (void)sd_command(16, SD_BLOCK_SIZE, 0x01, NULL, 0, 1);
+    if(!fat32_card_is_sdhc() && sd_command(16, SD_BLOCK_SIZE, 0x01, NULL, 0, 1) == 0xFFU)
+        return 0U;
 
     sd_spi_config(SD_RUN_CLK_HZ);
     fat32_card_set_present(1);

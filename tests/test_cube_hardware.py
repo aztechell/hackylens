@@ -32,6 +32,7 @@ class CubeHardwareTests(unittest.TestCase):
             result = subprocess.run([str(executable)], check=True, cwd=ROOT,
                                     capture_output=True, text=True, timeout=30)
             self.assertIn("CUBE_SPI_OK", result.stdout)
+            self.assertIn("SD_FIFO_OK", result.stdout)
 
     def test_power_short_press_latch_and_bus_failure_recovery(self):
         compiler = shutil.which("gcc") or shutil.which("cc")
