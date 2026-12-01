@@ -387,7 +387,7 @@ static hk_result_t dispatch_result(
     hk_result_t result = finish_callback(runtime, callback_status);
     hk_app_stop_reason_t reason = HK_APP_STOP_CALLBACK_FAILED;
 
-    if(result == HK_OK && event && event->kind == HK_APP_EVENT_TIMER)
+    if(result == HK_OK && event->kind == HK_APP_EVENT_TIMER)
     {
         result = timer_budget_result(runtime, event->data.timer.now_us);
         reason = HK_APP_STOP_DEADLINE;
@@ -446,20 +446,24 @@ hk_result_t hk_app_runtime_event(
         &ordered_event);
 }
 
-hk_result_t hk_app_runtime_render(
+hk_result_t hk_app_runtime_render_callback(
     hk_app_runtime_t *runtime,
     hk_app_surface_t *surface)
 {
+    hk_result_t result;
+
     if(!runtime || !surface)
         return HK_ERR_INVALID_ARGUMENT;
     if(runtime->state != HK_APP_RUNTIME_RUNNING || runtime->callback_active)
         return HK_ERR_INVALID_STATE;
     if(!runtime->descriptor->entry->render)
         return HK_ERR_FEATURE_UNAVAILABLE;
+    result = enter_callback(runtime);
+    if(result != HK_OK)
+        return result;
     runtime->stage = HK_APP_STAGE_RUNNING;
-    (void)enter_callback(runtime);
-    return dispatch_result(
-        runtime, runtime->descriptor->entry->render(&runtime->context, surface), NULL);
+    return finish_callback(
+        runtime, runtime->descriptor->entry->render(&runtime->context, surface));
 }
 
 hk_app_runtime_state_t hk_app_runtime_state(const hk_app_runtime_t *runtime)

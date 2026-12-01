@@ -9,9 +9,26 @@ from conformance.mutations import experiment
 
 
 MUTATIONS = {
+    "unwind-render-before-transaction-finishes": (
+        "return finish_callback(\n"
+        "        runtime, runtime->descriptor->entry->render(&runtime->context, surface));",
+        "return dispatch_result(\n"
+        "        runtime, runtime->descriptor->entry->render(&runtime->context, surface),\n"
+        "        &(const hk_app_event_t){.kind = HK_APP_EVENT_MEDIA});",
+        {"pending-render-aborts-and-expires-surface-before-close",
+         "render-time-at-budget-allows-close-after-batch-abort",
+         "render-excess-budget-precedes-app-close", "render-clock-failure-precedes-app-close"},
+    ),
+    "accept-nonterminal-callback-result": (
+        "return result == HK_PENDING ? HK_ERR_INVALID_STATE : result;",
+        "return result;",
+        {"pending-start-retires-without-running", "pending-event-is-a-terminal-callback-error",
+         "pending-close-notification-still-retires", "pending-stop-still-retires",
+         "pending-render-aborts-and-expires-surface-before-close"},
+    ),
     "skip-timer-validation-on-app-close": (
-        "if(result == HK_OK && event && event->kind == HK_APP_EVENT_TIMER)",
-        "if(result == HK_OK && event && event->kind == HK_APP_EVENT_TIMER && !runtime->close_requested)",
+        "if(result == HK_OK && event->kind == HK_APP_EVENT_TIMER)",
+        "if(result == HK_OK && event->kind == HK_APP_EVENT_TIMER && !runtime->close_requested)",
         {"timer-overrun-before-requested-close", "timer-finish-clock-failure-before-requested-close",
          "timer-finish-clock-regression-before-requested-close"},
     ),

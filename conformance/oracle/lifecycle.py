@@ -37,7 +37,8 @@ def check(case: dict, events: list[dict], limits: dict) -> None:
         fields = [kind]
         if kind in {"prepare", "start", "back", "media", "runtime_close", "wakeup", "timer", "render", "stop"}:
             fields.append(event["app"])
-        if kind in {"prepare", "request_close", "retire", "saved_context", "present", "callback_exit"}:
+        if kind in {"prepare", "request_close", "retire", "saved_context", "present", "callback_exit",
+                    "abort_render", "surface_after_render"}:
             fields.append(event["outcome"])
         if kind == "app_close_request":
             fields.extend((event["phase"], event["outcome"]))

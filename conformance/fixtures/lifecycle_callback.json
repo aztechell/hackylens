@@ -1,0 +1,100 @@
+[
+  {
+    "id": "pending-start-retires-without-running",
+    "scenario": "CT-03",
+    "callback_contract": true,
+    "actions": ["pending-start", "open-a", "send-media"],
+    "observations": [
+      "prepare A success", "start A", "stop A", "retire success",
+      "return open-a invalid_state none invalid_state", "return send-media success none invalid_state"
+    ]
+  },
+  {
+    "id": "pending-event-is-a-terminal-callback-error",
+    "scenario": "CT-03",
+    "callback_contract": true,
+    "actions": ["pending-event", "open-a", "send-media", "poll"],
+    "close_reasons": [4],
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success", "media A",
+      "runtime_close A", "stop A", "retire success",
+      "return send-media invalid_state none invalid_state", "return poll success none invalid_state"
+    ]
+  },
+  {
+    "id": "pending-close-notification-still-retires",
+    "scenario": "CT-03",
+    "callback_contract": true,
+    "actions": ["pending-notification", "open-a", "close", "poll"],
+    "close_reasons": [6],
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success",
+      "runtime_close A", "stop A", "retire success",
+      "return close invalid_state none invalid_state", "return poll success none invalid_state"
+    ]
+  },
+  {
+    "id": "pending-stop-still-retires",
+    "scenario": "CT-03",
+    "callback_contract": true,
+    "actions": ["pending-stop", "open-a", "close", "poll"],
+    "close_reasons": [6],
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success",
+      "runtime_close A", "stop A", "retire success",
+      "return close invalid_state none invalid_state", "return poll success none invalid_state"
+    ]
+  },
+  {
+    "id": "pending-render-aborts-and-expires-surface-before-close",
+    "scenario": "CT-03",
+    "callback_contract": true,
+    "actions": ["trace-render-boundary", "pending-render", "open-a", "poll", "poll"],
+    "close_reasons": [4],
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success",
+      "render A", "abort_render success", "runtime_close A", "surface_after_render stale",
+      "stop A", "retire success", "return poll invalid_state none invalid_state",
+      "return poll success none invalid_state"
+    ]
+  },
+  {
+    "id": "render-time-at-budget-allows-close-after-batch-abort",
+    "scenario": "CT-03",
+    "callback_contract": true,
+    "actions": ["trace-render-boundary", "close-on-render", "render-work-100", "open-a", "poll", "poll"],
+    "close_reasons": [0],
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success",
+      "render A", "app_close_request render success", "abort_render success",
+      "runtime_close A", "surface_after_render stale", "stop A", "retire success",
+      "return poll success none success", "return poll success none success"
+    ]
+  },
+  {
+    "id": "render-excess-budget-precedes-app-close",
+    "scenario": "CT-03",
+    "callback_contract": true,
+    "actions": ["trace-render-boundary", "close-on-render", "render-work-101", "open-a", "poll", "poll"],
+    "close_reasons": [5],
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success",
+      "render A", "app_close_request render success", "abort_render success",
+      "runtime_close A", "surface_after_render stale", "stop A", "retire success",
+      "return poll deadline none deadline", "return poll success none deadline"
+    ]
+  },
+  {
+    "id": "render-clock-failure-precedes-app-close",
+    "scenario": "CT-03",
+    "callback_contract": true,
+    "actions": ["trace-render-boundary", "close-on-render", "fail-clock-after-render", "open-a", "poll", "poll"],
+    "close_reasons": [5],
+    "observations": [
+      "prepare A success", "start A", "return open-a success A success",
+      "render A", "app_close_request render success", "abort_render success",
+      "runtime_close A", "surface_after_render stale", "stop A", "retire success",
+      "return poll io none io", "return poll success none io"
+    ]
+  }
+]

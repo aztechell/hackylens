@@ -129,7 +129,8 @@ hk_result_t hk_app_runtime_stop_with_result(
 hk_result_t hk_app_runtime_event(
     hk_app_runtime_t *runtime,
     const hk_app_event_t *event);
-hk_result_t hk_app_runtime_render(
+/* The switch owns the Display transaction and completes any requested close. */
+hk_result_t hk_app_runtime_render_callback(
     hk_app_runtime_t *runtime,
     hk_app_surface_t *surface);
 

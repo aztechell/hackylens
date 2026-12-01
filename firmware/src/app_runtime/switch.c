@@ -290,10 +290,29 @@ static hk_result_t poll_tick(hk_app_switch_t *switcher, uint64_t now_us)
     return HK_OK;
 }
 
+static hk_result_t abort_render_and_close(
+    hk_app_switch_t *switcher,
+    hk_app_stop_reason_t reason,
+    hk_result_t cause)
+{
+    hk_result_t abort_result;
+
+    hk_app_surface_private_invalidate(&switcher->surface);
+    abort_result = switcher->ops.render_abort(switcher->ops.user);
+
+    if(cause == HK_OK && abort_result != HK_OK)
+    {
+        cause = abort_result;
+        reason = HK_APP_STOP_CALLBACK_FAILED;
+    }
+    return close_with_result(switcher, reason, cause);
+}
+
 static hk_result_t poll_render(hk_app_switch_t *switcher)
 {
     const hk_display_rect_t *regions = NULL;
     uint8_t full = 0U;
+    uint8_t needs_present;
     uint16_t count;
     uint64_t started_us;
     uint64_t finished_us;
@@ -321,11 +340,7 @@ static hk_result_t poll_render(hk_app_switch_t *switcher)
         result = hk_app_surface_invalidate(
             &switcher->surface, &regions[index]);
     if(result != HK_OK)
-    {
-        (void)switcher->ops.render_abort(switcher->ops.user);
-        hk_app_surface_private_invalidate(&switcher->surface);
-        return close_on_failure(switcher, HK_APP_STOP_CALLBACK_FAILED, result);
-    }
+        return abort_render_and_close(switcher, HK_APP_STOP_CALLBACK_FAILED, result);
     result = switcher->runtime_ops.deadline_after_us(
         switcher->runtime_ops.user,
         switcher->active->limits.render_budget_us,
@@ -335,41 +350,34 @@ static hk_result_t poll_render(hk_app_switch_t *switcher)
     if(result == HK_OK)
         result = switcher->ops.now_us(switcher->ops.user, &started_us);
     if(result != HK_OK)
-    {
-        (void)switcher->ops.render_abort(switcher->ops.user);
-        hk_app_surface_private_invalidate(&switcher->surface);
-        return close_on_failure(switcher, HK_APP_STOP_DEADLINE, result);
-    }
+        return abort_render_and_close(switcher, HK_APP_STOP_DEADLINE, result);
+
     hk_app_runtime_render_committed(&switcher->runtime);
-    result = hk_app_runtime_render(
+    result = hk_app_runtime_render_callback(
         &switcher->runtime, &switcher->surface);
-    sync_runtime_state(switcher);
-    if(result != HK_OK || !has_active(switcher))
-    {
-        (void)switcher->ops.render_abort(switcher->ops.user);
-        hk_app_surface_private_invalidate(&switcher->surface);
-        return result;
-    }
+    if(result != HK_OK)
+        return abort_render_and_close(switcher, HK_APP_STOP_CALLBACK_FAILED, result);
+
     result = switcher->ops.now_us(switcher->ops.user, &finished_us);
     if(result != HK_OK || finished_us < started_us ||
        finished_us - started_us > switcher->active->limits.render_budget_us)
-    {
-        (void)switcher->ops.render_abort(switcher->ops.user);
-        hk_app_surface_private_invalidate(&switcher->surface);
-        return close_on_failure(
+        return abort_render_and_close(
             switcher, HK_APP_STOP_DEADLINE,
             result != HK_OK ? result : HK_ERR_DEADLINE_EXCEEDED);
-    }
-    result = switcher->surface.invalidated
-                 ? switcher->ops.render_present(
-                       switcher->ops.user, deadline)
-                 : switcher->ops.render_abort(switcher->ops.user);
+    if(switcher->runtime.close_requested)
+        return abort_render_and_close(switcher, HK_APP_STOP_COMPLETED, HK_OK);
+
+    needs_present = switcher->surface.invalidated;
     hk_app_surface_private_invalidate(&switcher->surface);
-    if(result != HK_OK)
+    if(!needs_present)
     {
-        (void)switcher->ops.render_abort(switcher->ops.user);
-        return close_on_failure(switcher, HK_APP_STOP_CALLBACK_FAILED, result);
+        result = switcher->ops.render_abort(switcher->ops.user);
+        return result == HK_OK ? HK_OK :
+            close_on_failure(switcher, HK_APP_STOP_CALLBACK_FAILED, result);
     }
+    result = switcher->ops.render_present(switcher->ops.user, deadline);
+    if(result != HK_OK)
+        return abort_render_and_close(switcher, HK_APP_STOP_CALLBACK_FAILED, result);
     return HK_OK;
 }
 

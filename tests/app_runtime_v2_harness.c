@@ -322,7 +322,7 @@ static int check_normal_lifecycle(void)
     CHECK(hk_app_runtime_validate_token(&runtime, fixture.token) == HK_OK);
     event.kind = HK_APP_EVENT_TIMER;
     CHECK(hk_app_runtime_event(&runtime, &event) == HK_OK);
-    CHECK(hk_app_runtime_render(&runtime, &surface) == HK_OK);
+    CHECK(hk_app_runtime_render_callback(&runtime, &surface) == HK_OK);
     CHECK(hk_app_runtime_stop(&runtime, HK_APP_STOP_BACK) == HK_OK);
     CHECK(strcmp(fixture.trace, "ISETREDXO") == 0);
     CHECK(fixture.deadline_calls == 1U);
@@ -421,7 +421,12 @@ static int check_running_faults(void)
             result = hk_app_runtime_event(&runtime, &event);
         }
         else
-            result = hk_app_runtime_render(&runtime, &surface);
+        {
+            result = hk_app_runtime_render_callback(&runtime, &surface);
+            CHECK(result == HK_ERR_IO);
+            CHECK(hk_app_runtime_state(&runtime) == HK_APP_RUNTIME_RUNNING);
+            result = hk_app_runtime_stop_with_result(&runtime, HK_APP_STOP_CALLBACK_FAILED, result);
+        }
         CHECK(result == HK_ERR_IO);
         CHECK(fixture.close_event_calls == 1U);
         CHECK(fixture.close_reason == HK_APP_STOP_CALLBACK_FAILED);

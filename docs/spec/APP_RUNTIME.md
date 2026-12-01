@@ -188,8 +188,11 @@ second framebuffer. The surface is valid only during that render callback and
 is invalidated before any later app work. Runtime alone presents or aborts the
 transaction with one absolute deadline derived
 from `limits.render_budget_us`; measured callback time uses the same monotonic
-Time provider. A callback, provider, present, or budget failure aborts the
-batch where possible and enters the common unwind. Production integration opens
+Time provider. The runtime checks a successful render against its budget
+before honoring a request to close. A callback, provider, present, or budget
+failure aborts the batch where possible before runtime-close. A render that
+requests closure also aborts its batch and expires the surface before sending
+runtime-close. Production integration opens
 BASE before app start; absent Display fails that launch. Required Display
 availability is also checked by build composition. A busy
 Display keeps the invalidation pending for a later poll.

@@ -14,6 +14,7 @@ static hk_result_t (*deadline_next)(void *, uint64_t, hk_deadline_t *);
 static hk_result_t (*switch_clock_next)(void *, uint64_t *);
 static hk_result_t (*runtime_clock_next)(void *, uint64_t *);
 static hk_result_t (*present_next)(void *, hk_deadline_t);
+static hk_result_t (*abort_next)(void *);
 static hk_app_wakeup_token_t saved_wakeup;
 static hk_app_wakeup_token_t prior_wakeup;
 static hk_app_context_t saved_context;
@@ -42,6 +43,12 @@ static int back_during_start;
 static int close_on_back;
 static int probe_close_phases;
 static int fail_after_close_request;
+static const char *pending_phase;
+static hk_app_surface_t *returned_surface;
+static uint64_t render_work_us;
+static int close_on_render;
+static int fail_clock_after_render;
+static int trace_render_boundary;
 static _Alignas(HK_APP_STATE_ALIGNMENT) uint8_t state[16];
 
 static const char *outcome(hk_result_t result)
@@ -123,6 +130,19 @@ static hk_result_t present(void *user, hk_deadline_t deadline)
     return result;
 }
 
+static hk_result_t abort_render(void *user)
+{
+    hk_result_t result = abort_next(user);
+    if(trace_render_boundary)
+        printf("{\"event\":\"abort_render\",\"outcome\":\"%s\"}\n", outcome(result));
+    return result;
+}
+
+static int pending_at(const char *phase)
+{
+    return pending_phase && strcmp(pending_phase, phase) == 0;
+}
+
 static hk_result_t send_back(uint64_t sequence)
 {
     hk_input_event_t input = {
@@ -178,6 +198,8 @@ static hk_result_t start(const hk_app_context_t *context)
                                                 hk_app_runtime_host_now_us(&host));
         printf("{\"event\":\"nested_dispatch\",\"action\":\"media\",\"outcome\":\"%s\"}\n", outcome(result));
     }
+    if(pending_at("start"))
+        return HK_PENDING;
     return fail_start ? HK_ERR_IO : HK_OK;
 }
 
@@ -228,6 +250,14 @@ static hk_result_t event(const hk_app_context_t *context, const hk_app_event_t *
         scope_trace_probe(context, "notification");
         if(probe_close_phases)
             request_app_close(context, "notification");
+        if(returned_surface)
+        {
+            hk_display_info_t info;
+            hk_result_t result = hk_app_surface_get_info(returned_surface, &info);
+            printf("{\"event\":\"surface_after_render\",\"outcome\":\"%s\"}\n", outcome(result));
+        }
+        if(pending_at("notification"))
+            return HK_PENDING;
     }
     if(fail_close_event && input->kind == HK_APP_EVENT_RUNTIME_CLOSE)
         return HK_ERR_INTERNAL;
@@ -241,6 +271,8 @@ static hk_result_t event(const hk_app_context_t *context, const hk_app_event_t *
     }
     if(input->kind == HK_APP_EVENT_MEDIA)
     {
+        if(pending_at("event"))
+            return HK_PENDING;
         if(close_during_media)
         {
             hk_result_t result = hk_app_switch_close(switcher, HK_APP_STOP_FORCED);
@@ -271,6 +303,16 @@ static hk_result_t render(const hk_app_context_t *context, hk_app_surface_t *sur
     if(hk_app_context_identity(context, &app, &identity) != HK_OK)
         return HK_ERR_INTERNAL;
     printf("{\"event\":\"render\",\"app\":\"%s\",\"instance\":%" PRIu32 "}\n", app, identity);
+    if(trace_render_boundary)
+        returned_surface = surface;
+    if(close_on_render)
+        request_app_close(context, "render");
+    if(fail_clock_after_render)
+        fail_next_clock = 1;
+    if(pending_at("render"))
+        return HK_PENDING;
+    if(render_work_us && hk_app_runtime_host_advance_us(&host, render_work_us) != HK_OK)
+        return HK_ERR_INTERNAL;
     return fail_render ? HK_ERR_IO : hk_app_surface_invalidate(surface, NULL);
 }
 
@@ -294,6 +336,8 @@ static hk_result_t stop(const hk_app_context_t *context)
             return HK_ERR_INTERNAL;
         return HK_ERR_IO;
     }
+    if(pending_at("stop"))
+        return HK_PENDING;
     return fail_stop ? HK_ERR_LIMIT : HK_OK;
 }
 
@@ -326,6 +370,8 @@ int main(int argc, char **argv)
     switcher->ops.now_us = read_switch_clock;
     present_next = switcher->ops.render_present;
     switcher->ops.render_present = present;
+    abort_next = switcher->ops.render_abort;
+    switcher->ops.render_abort = abort_render;
     hk_app_runtime_host_fill_app(&app_a, "A", &running_entry, sizeof(state));
     hk_app_runtime_host_fill_app(&app_b, "B", &entry, sizeof(state));
     memset(state, 0xa5, sizeof(state));
@@ -394,6 +440,32 @@ int main(int argc, char **argv)
             running_entry.render = render;
             fail_render = strcmp(action, "render-fails") == 0;
             fail_present = !fail_render;
+            continue;
+        }
+        if(strncmp(action, "pending-", 8) == 0)
+        {
+            pending_phase = action + 8;
+            continue;
+        }
+        if(strcmp(action, "trace-render-boundary") == 0)
+        {
+            running_entry.render = render;
+            trace_render_boundary = 1;
+            continue;
+        }
+        if(strcmp(action, "close-on-render") == 0)
+        {
+            close_on_render = 1;
+            continue;
+        }
+        if(strncmp(action, "render-work-", 12) == 0)
+        {
+            render_work_us = strtoumax(action + 12, NULL, 10);
+            continue;
+        }
+        if(strcmp(action, "fail-clock-after-render") == 0)
+        {
+            fail_clock_after_render = 1;
             continue;
         }
         if(strcmp(action, "fail-switch-clock") == 0)
