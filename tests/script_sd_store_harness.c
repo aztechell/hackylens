@@ -12,6 +12,7 @@
 #include "../firmware/src/storage/fat32_volume.h"
 #include "../firmware/src/storage/file_path.h"
 #include "../firmware/src/storage/internal/fat32_state_private.h"
+#include "../firmware/src/storage/sd_card.h"
 
 #define SECTOR_BYTES 512U
 #define FAT_SECTOR 1U
@@ -37,6 +38,12 @@ uint8_t sd_card_read_block(uint32_t lba, uint8_t *data)
         return 0U;
     memcpy(data, disk[lba], SECTOR_BYTES);
     return 1U;
+}
+
+uint8_t sd_card_read_block_until(uint32_t lba, uint8_t *data, uint64_t deadline_us)
+{
+    assert(deadline_us == UINT64_MAX);
+    return sd_card_read_block(lba, data);
 }
 
 uint8_t sd_card_write_block(uint32_t lba, const uint8_t *data)

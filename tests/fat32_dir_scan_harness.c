@@ -10,6 +10,7 @@
 #include "fat32_allocation.h"
 #include "hk_binary.h"
 #include "internal/fat32_state_private.h"
+#include "sd_card.h"
 
 static uint8_t disk[4][512];
 static uint8_t scratch[512];
@@ -21,6 +22,9 @@ static unsigned browser_read_limit;
 static uint8_t fake_sparse;
 static uint64_t clock_us;
 static uint64_t read_cost_us;
+static uint64_t expected_deadline;
+static unsigned timed_directory_reads;
+static unsigned timed_fat_reads;
 static int fail_write_lba = -1;
 static fat32_geometry_t geometry = {
     .fat_begin = 0U, .data_begin = 1U, .cluster_count = 2U, .sectors_per_cluster = 1U,
@@ -78,6 +82,19 @@ uint8_t sd_card_read_block(uint32_t lba, uint8_t *dst)
         return 0U;
     memcpy(dst, disk[lba], sizeof(disk[0]));
     return 1U;
+}
+
+uint8_t sd_card_read_block_until(uint32_t lba, uint8_t *dst, uint64_t deadline_us)
+{
+    if(expected_deadline)
+    {
+        assert(deadline_us == expected_deadline);
+        if(lba == geometry.fat_begin)
+            timed_fat_reads++;
+        else
+            timed_directory_reads++;
+    }
+    return clock_us < deadline_us && sd_card_read_block(lba, dst);
 }
 
 uint8_t sd_card_write_block(uint32_t lba, const uint8_t *src)
@@ -148,9 +165,14 @@ static void test_browser(void)
     uint8_t fat_error_ok;
     unsigned retained;
 
+    expected_deadline = clock_us + 500000U;
     assert(files_load_dir(2U) && files_count() == 1U);
     assert(strcmp(files_entry_at(0U)->name, "REC00001.WAV") == 0);
     assert(files_entry_at(0U)->dir_ordinal == 16U);
+    assert(timed_directory_reads == 2U && timed_fat_reads == 1U);
+    printf("files_deadline value=%llu directory=%u fat=%u\n",
+           (unsigned long long)expected_deadline, timed_directory_reads, timed_fat_reads);
+    expected_deadline = 0U;
 
     memset(disk[1], 0xe5, sizeof(disk[1]));
     memcpy(disk[1], "FIRST   WAV", 11U);

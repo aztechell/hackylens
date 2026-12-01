@@ -45,7 +45,7 @@ uint8_t files_load_dir(uint32_t cluster)
     files_reset_list();
     if(hk_time_deadline_after_us(scan.time, FILES_DIR_SCAN_BUDGET_US, &scan.deadline) != HK_OK)
         return 0U;
-    if(!file_dir_scan_guarded(cluster, add_entry, before_read, &scan))
+    if(!file_dir_scan_guarded(cluster, scan.deadline.at_us, add_entry, before_read, &scan))
     {
         files_reset_list();
         return 0U;

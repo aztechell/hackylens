@@ -18,8 +18,9 @@ typedef uint8_t (*file_dir_read_guard_t)(void *context);
 
 uint8_t file_dir_scan(uint32_t directory_cluster, file_dir_visitor_t visitor,
                       void *context);
-/* The guard is called before each data or FAT block read. A rejection fails the scan. */
-uint8_t file_dir_scan_guarded(uint32_t directory_cluster, file_dir_visitor_t visitor,
+/* Each block uses the same deadline. A guard rejection fails the scan. */
+uint8_t file_dir_scan_guarded(uint32_t directory_cluster, uint64_t deadline_us,
+                              file_dir_visitor_t visitor,
                               file_dir_read_guard_t before_read, void *context);
 file_dir_scan_result_t file_dir_find_directory(uint32_t parent_cluster, const char *long_name, const char *short_name, uint32_t *cluster_out);
 uint8_t file_dir_find_max_file_index(uint32_t dir_cluster, file_dir_index_parser_t parser, uint32_t *max_index_out);

@@ -598,12 +598,15 @@ static uint8_t fifo_transfer_bytes(uint8_t device, const uint8_t *tx, uint8_t *r
     return 0U;
 }
 
-uint8_t hal_spi_fifo_xfer_u8(uint8_t device, uint8_t out, uint8_t *received)
+uint8_t hal_spi_fifo_xfer_u8_until(uint8_t device, uint8_t out, uint8_t *received,
+                                  uint64_t deadline_us)
 {
     uint64_t now = hal_time_us();
-    if(!received || now >= UINT64_MAX - HAL_SPI_FIFO_TIMEOUT_US)
+    if(!received || now >= deadline_us)
         return 0U;
-    return fifo_transfer_bytes(device, &out, received, 1U, now + HAL_SPI_FIFO_TIMEOUT_US);
+    if(deadline_us - now > HAL_SPI_FIFO_TIMEOUT_US)
+        deadline_us = now + HAL_SPI_FIFO_TIMEOUT_US;
+    return fifo_transfer_bytes(device, &out, received, 1U, deadline_us);
 }
 
 uint8_t hal_spi_fifo_read_bytes(uint8_t device, uint8_t *data, size_t size,

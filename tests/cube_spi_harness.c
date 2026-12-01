@@ -156,15 +156,17 @@ int main(void)
         spi_t *registers = &cube_spi_registers[1];
         registers->txflr = 32U;
         registers->dr[0] = 0x77U;
-        assert(!hal_spi_fifo_xfer_u8(1U, 0xffU, &received));
+        assert(!hal_spi_fifo_xfer_u8_until(1U, 0xffU, &received, fake_time));
+        assert(received == 0x42U && registers->dr[0] == 0x77U && registers->ssienr == 0U);
+        assert(!hal_spi_fifo_xfer_u8_until(1U, 0xffU, &received, UINT64_MAX));
         assert(received == 0x42U && registers->dr[0] == 0x77U);
         registers->txflr = 0U;
-        assert(!hal_spi_fifo_xfer_u8(1U, 0xffU, &received));
+        assert(!hal_spi_fifo_xfer_u8_until(1U, 0xffU, &received, UINT64_MAX));
         assert(received == 0x42U && registers->ssienr == 1U);
         assert(!hal_spi_fifo_read_bytes(1U, &received, 1U, fake_time + 100U));
         assert(received == 0x42U);
         inject_sd_byte = 1U;
-        assert(hal_spi_fifo_xfer_u8(1U, 0xffU, &received) && received == 0xa5U);
+        assert(hal_spi_fifo_xfer_u8_until(1U, 0xffU, &received, UINT64_MAX) && received == 0xa5U);
         inject_sd_byte = 0U;
         puts("SD_FIFO_OK frozen TX-full RX-empty bulk-wait and successful byte");
     }

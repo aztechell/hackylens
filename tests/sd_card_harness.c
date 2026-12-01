@@ -24,6 +24,10 @@ static unsigned total_wait_polls;
 static unsigned rescue_polls;
 static uint8_t fail_ready_transport;
 static unsigned started_commands;
+static unsigned configured_speeds;
+static uint8_t keep_busy;
+static uint64_t operation_limit;
+static uint64_t payload_deadline;
 static unsigned write_payloads;
 static uint8_t verify_sector[SD_BLOCK_SIZE];
 
@@ -37,7 +41,7 @@ uint8_t fat32_probe_silent(void) { return 1U; }
 uint8_t *fat32_verify_scratch(void) { return verify_sector; }
 
 void sd_spi_cs_high(void) { selected = 0U; }
-void sd_spi_config(uint32_t hz) { assert(!selected); speed = hz; }
+void sd_spi_config(uint32_t hz) { assert(!selected); speed = hz; configured_speeds++; }
 void sd_spi_board_init(uint32_t hz) { sd_spi_config(hz); }
 
 void sd_spi_cs_low(void)
@@ -56,6 +60,8 @@ int sd_spi_xfer(uint8_t out)
     if(!selected || removed)
         return 0xffU;
     uint32_t step = position++;
+    if(keep_busy && step >= 1U)
+        return 0;
     if(fail_ready_transport && step == 1U)
         return -1;
     if((frozen_wait == 1U && step >= 1U) ||
@@ -105,11 +111,22 @@ int sd_spi_xfer(uint8_t out)
     return 0xfeU;
 }
 
+int sd_spi_xfer_until(uint8_t out, uint64_t deadline_us)
+{
+    assert(!operation_limit || deadline_us <= operation_limit);
+    if(now_us >= deadline_us)
+        return -1;
+    return sd_spi_xfer(out);
+}
+
 uint8_t sd_spi_read_bytes(uint8_t *data, size_t size, uint64_t deadline_us)
 {
+    assert(!operation_limit || deadline_us <= operation_limit);
+    payload_deadline = deadline_us;
     for(size_t i = 0U; i < size; i++)
     {
-        assert(now_us < deadline_us);
+        if(now_us >= deadline_us)
+            return 0U;
         int reply = sd_spi_xfer(0xffU);
         if(reply < 0)
             return 0U;
@@ -155,6 +172,61 @@ static void reset(void)
     total_wait_polls = rescue_polls = 0U;
     fail_ready_transport = 0U;
     started_commands = 0U;
+    configured_speeds = keep_busy = 0U;
+    operation_limit = payload_deadline = 0U;
+}
+
+static void test_deadline(uint8_t *sector)
+{
+    reset();
+    assert(!sd_card_read_block_until(42U, sector, 0U));
+    assert(!attempts && !configured_speeds && !selected);
+
+    reset();
+    keep_busy = 1U;
+    operation_limit = 10U;
+    assert(!sd_card_read_block_until(42U, sector, operation_limit));
+    assert(attempts == 1U && !started_commands && !configured_speeds && !selected);
+
+    reset();
+    retry_only = 1U;
+    token_delay = 0U;
+    operation_limit = 5000U;
+    assert(!sd_card_read_block_until(42U, sector, operation_limit));
+    assert(attempts == 1U && !configured_speeds && !selected && now_us <= operation_limit + 5U);
+    printf("sd_deadline short=%llu attempts=%u elapsed=%llu\n",
+           (unsigned long long)operation_limit, attempts, (unsigned long long)now_us);
+
+    reset();
+    retry_only = 1U;
+    token_delay = 0U;
+    operation_limit = 100040U;
+    assert(!sd_card_read_block_until(42U, sector, operation_limit));
+    assert(attempts == 1U && configured_speeds == 2U && !selected && speed == SD_RUN_CLK_HZ);
+
+    reset();
+    retry_only = 1U;
+    token_delay = 0U;
+    operation_limit = 105000U;
+    assert(sd_card_read_block_until(42U, sector, operation_limit));
+    assert(attempts == 2U && payload_deadline == operation_limit && !selected &&
+           speed == SD_RUN_CLK_HZ);
+    printf("sd_deadline retry=%llu attempts=%u payload_deadline=%llu\n",
+           (unsigned long long)operation_limit, attempts, (unsigned long long)payload_deadline);
+
+    reset();
+    token_delay = 0U;
+    operation_limit = 1000U;
+    assert(!sd_card_read_block_until(42U, sector, operation_limit));
+    assert(attempts == 1U && payload_deadline == operation_limit && !configured_speeds && !selected);
+
+    reset();
+    token_delay = 0U;
+    operation_limit = 1569U;
+    assert(!sd_card_read_block_until(42U, sector, operation_limit));
+    /* Command and token consume ten bytes, followed by the payload and the first CRC byte. */
+    assert(position == 10U + SD_BLOCK_SIZE + 1U && !configured_speeds && !selected);
+    puts("SD_DEADLINE_OK expired ready token retry-recovery payload crc");
 }
 
 int main(void)
@@ -203,6 +275,8 @@ int main(void)
     assert(!sd_card_read_block(42U, sector));
     assert(attempts == 2U && started_commands == 0U && !selected && speed == SD_RUN_CLK_HZ);
     printf("sd_transport rejected_before_command=%u attempts=%u\n", !started_commands, attempts);
+
+    test_deadline(sector);
 
     for(unsigned i = 0U; i < sizeof(sector); i++)
         sector[i] = (uint8_t)i;

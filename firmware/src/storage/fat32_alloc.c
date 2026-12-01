@@ -23,6 +23,11 @@ uint32_t fat_next_cluster(uint32_t cluster)
 
 uint8_t fat_read_next_cluster(uint32_t cluster, uint32_t *next)
 {
+    return fat_read_next_cluster_until(cluster, next, UINT64_MAX);
+}
+
+uint8_t fat_read_next_cluster_until(uint32_t cluster, uint32_t *next, uint64_t deadline_us)
+{
     const fat32_geometry_t *geometry = fat32_geometry();
     uint8_t *sector_data = fat32_sector_scratch();
     uint32_t fat_offset = cluster * 4U;
@@ -30,7 +35,7 @@ uint8_t fat_read_next_cluster(uint32_t cluster, uint32_t *next)
     uint16_t offset = (uint16_t)(fat_offset % SD_BLOCK_SIZE);
 
     if(cluster < 2U || cluster - 2U >= geometry->cluster_count ||
-       !sd_card_read_block(sector, sector_data))
+       !sd_card_read_block_until(sector, sector_data, deadline_us))
         return 0U;
     *next = rd32(&sector_data[offset]) & 0x0FFFFFFFUL;
     return 1U;
