@@ -6,8 +6,13 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from conformance.adapters.k210.collect import (LIFECYCLE_LINKER_FLAGS, LIFECYCLE_SOURCES,
                                                compile_trace)
@@ -15,7 +20,6 @@ from conformance.oracle.revision_v02 import (completed_stop_repeat, conflicting_
                                               retirement)
 
 
-ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = "firmware/src/app_runtime/runtime.c"
 
 
