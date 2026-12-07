@@ -15,8 +15,10 @@
 
 typedef struct
 {
-    hk_menu_item_t items[HK_MENU_ORDER_CAPACITY];
+    const hk_app_t *apps[HK_MENU_ORDER_CAPACITY];
     char shortcut_names[HK_MENU_SHORTCUT_CAPACITY][HK_MENU_ORDER_NAME_SIZE];
+    uint8_t shortcut_slots[HK_MENU_ORDER_CAPACITY];
+    uint8_t positions[HK_MENU_ORDER_CAPACITY];
     uint32_t repeat_button;
     uint8_t count;
     uint8_t index;
@@ -25,6 +27,15 @@ typedef struct
     uint8_t moving;
     uint8_t repeat_ticks;
 } settings_order_editor_t;
+
+static inline hk_menu_item_t settings_order_item(const settings_order_editor_t *order,
+                                                uint8_t index)
+{
+    uint8_t position = order->positions[index];
+    uint8_t slot = order->shortcut_slots[position];
+    return (hk_menu_item_t){.app = order->apps[position],
+                            .shortcut = slot ? order->shortcut_names[slot - 1U] : NULL};
+}
 
 typedef struct
 {

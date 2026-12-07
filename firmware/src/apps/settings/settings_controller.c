@@ -7,18 +7,21 @@ static void settings_open_page(settings_state_t *state, settings_page_t page)
     if(page == SETTINGS_PAGE_MENU_ORDER)
     {
         settings_order_editor_t *order = &state->order;
+        hk_menu_item_t items[HK_MENU_ORDER_CAPACITY];
         uint8_t shortcuts = 0U;
 
         memset(order, 0, sizeof(*order));
-        order->count = hk_menu_get_items(order->items);
+        order->count = hk_menu_get_items(items);
         for(uint8_t index = 0; index < order->count; index++)
         {
-            hk_menu_item_t *item = &order->items[index];
+            const hk_menu_item_t *item = &items[index];
+            order->positions[index] = index;
+            order->apps[index] = item->app;
             if(item->shortcut && shortcuts < HK_MENU_SHORTCUT_CAPACITY)
             {
                 size_t length = strlen(item->shortcut) + 1U;
                 memcpy(order->shortcut_names[shortcuts], item->shortcut, length);
-                item->shortcut = order->shortcut_names[shortcuts++];
+                order->shortcut_slots[index] = ++shortcuts;
             }
         }
         state->page = page;
@@ -33,15 +36,15 @@ static void settings_open_page(settings_state_t *state, settings_page_t page)
 static void settings_move_icon(settings_order_editor_t *order, uint8_t to)
 {
     uint8_t from = order->index;
-    hk_menu_item_t picked = order->items[from];
+    uint8_t picked = order->positions[from];
 
     if(to < from)
-        memmove(&order->items[to + 1U], &order->items[to],
+        memmove(&order->positions[to + 1U], &order->positions[to],
                 (from - to) * sizeof(picked));
     else if(to > from)
-        memmove(&order->items[from], &order->items[from + 1U],
+        memmove(&order->positions[from], &order->positions[from + 1U],
                 (to - from) * sizeof(picked));
-    order->items[to] = picked;
+    order->positions[to] = picked;
     order->index = to;
 }
 
@@ -91,7 +94,12 @@ static void settings_order_handle_input(settings_state_t *state, uint32_t presse
         if(order->moving)
         {
             if(order->index != order->original_index)
-                hk_menu_save_order(order->items, order->count);
+            {
+                hk_menu_item_t items[HK_MENU_ORDER_CAPACITY];
+                for(uint8_t index = 0U; index < order->count; index++)
+                    items[index] = settings_order_item(order, index);
+                hk_menu_save_order(items, order->count);
+            }
             order->moving = 0U;
         }
         else

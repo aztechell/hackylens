@@ -43,8 +43,8 @@ typedef struct
     uint32_t crc32;
 } settings_record_t;
 
-_Static_assert(sizeof(settings_payload_t) == 1700U, "settings payload layout changed");
-_Static_assert(sizeof(settings_record_t) == 1716U, "settings record layout changed");
+_Static_assert(sizeof(settings_payload_t) == 1960U, "settings payload layout changed");
+_Static_assert(sizeof(settings_record_t) == 1976U, "settings record layout changed");
 _Static_assert(sizeof(settings_record_t) <= SETTINGS_FLASH_SLOT_SIZE,
                "settings record exceeds flash slot");
 

@@ -73,8 +73,8 @@ static void draw_menu_order(hk_app_panel_t *panel, const settings_order_editor_t
         uint8_t index = order->top + slot;
         if(index >= order->count)
             break;
-        const hk_menu_item_t *item = &order->items[index];
-        const char *title = item->app ? item->app->title : item->shortcut;
+        hk_menu_item_t item = settings_order_item(order, index);
+        const char *title = item.app ? item.app->title : item.shortcut;
         uint8_t selected = index == order->index;
         uint8_t moving = selected && order->moving;
         char position[12];

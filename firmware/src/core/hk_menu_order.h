@@ -3,8 +3,8 @@
 
 #include <stdint.h>
 
-/* The full launcher has 16 built-in icons and up to 8 script shortcuts. */
-#define HK_MENU_ORDER_CAPACITY 24U
+/* Reserve slots for 20 built-in apps and all eight script shortcuts. */
+#define HK_MENU_ORDER_CAPACITY 28U
 #define HK_MENU_SHORTCUT_CAPACITY 8U
 #define HK_MENU_ORDER_NAME_SIZE 64U
 

@@ -71,7 +71,7 @@ which blocks the runtime allocator can provide.
 
 ## Flash settings records
 
-Schema v10 has a 1,700-byte payload and a 1,716-byte record including its
+Schema v11 has a 1,960-byte payload and a 1,976-byte record including its
 header and CRC32. The payload includes the saved launcher order.
 
 Both boards reserve two 4 KiB flash slots starting at `0x007FE000` and
@@ -93,3 +93,4 @@ for the upgrade behavior.
 | v6–v7 | 108 | 124 |
 | v8 | 136 | 152 |
 | v9 | 140 | 156 |
+| v10 | 1,700 | 1,716 |

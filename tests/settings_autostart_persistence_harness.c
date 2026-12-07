@@ -83,8 +83,25 @@ static const hk_app_t s_files = {.id = "files", .title = "FILES"};
 static const hk_app_t s_terminal = {.id = "terminal", .title = "TERMINAL"};
 static const hk_app_t s_settings = {.id = "settings", .title = "SETTINGS"};
 static const hk_app_t s_power = {.id = "power", .title = "POWER"};
+static const hk_app_t s_more_apps[] = {
+    {.id = "face-detect", .title = "FACE"},
+    {.id = "face-recognition", .title = "FACE REC"},
+    {.id = "object-detect", .title = "OBJECT"},
+    {.id = "apriltag", .title = "APRILTAG"},
+    {.id = "recorder", .title = "RECORDER"},
+    {.id = "accelerometer", .title = "ACCEL"},
+    {.id = "axp173", .title = "AXP173"},
+    {.id = "micropython", .title = "MICRO-PYTHON"},
+    {.id = "buttons", .title = "BUTTONS"},
+    {.id = "pong", .title = "PONG"},
+    {.id = "sky-glide", .title = "SKY GLIDE"},
+    {.id = "kibble-lm", .title = "KIBBLE LM"},
+};
 const hk_app_t *const g_menu_items[] = {
     &s_camera, &s_qr, &s_files, &s_terminal, &s_settings, &s_power,
+    &s_more_apps[0], &s_more_apps[1], &s_more_apps[2], &s_more_apps[3],
+    &s_more_apps[4], &s_more_apps[5], &s_more_apps[6], &s_more_apps[7],
+    &s_more_apps[8], &s_more_apps[9], &s_more_apps[10], &s_more_apps[11],
 };
 const uint8_t g_menu_item_count = sizeof(g_menu_items) / sizeof(g_menu_items[0]);
 static screen_t s_screen;
@@ -106,6 +123,14 @@ const hk_app_t *hk_app_for_id(const char *id)
 }
 static uint8_t menu_pin_count(void) { return s_pin != NULL; }
 static const char *menu_pin_name(uint8_t index) { return index == 0U ? s_pin : NULL; }
+
+static const char *const s_full_pins[] = {
+    "one.py", "two.py", "three.py", "four.py",
+    "five.py", "six.py", "seven.py", "eight.py",
+};
+static uint8_t full_menu_pin_count(void) { return sizeof(s_full_pins) / sizeof(s_full_pins[0]); }
+static const char *full_menu_pin_name(uint8_t index) { return s_full_pins[index]; }
+
 static uint8_t menu_open_pin(const char *name, const hk_input_snapshot_t *input)
 {
     (void)input;
@@ -285,7 +310,7 @@ static int test_menu_order(void)
     settings_press(&state, BUTTON_OK);
     settings_press(&state, BUTTON_RIGHT);
     settings_press(&state, BUTTON_BACK);
-    CHECK(state.order.index == 1U && state.order.items[1].app == &s_camera);
+    CHECK(state.order.index == 1U && settings_order_item(&state.order, 1U).app == &s_camera);
     CHECK(hk_menu_get_items(items) == count && items[1].app == &s_camera);
     settings_press(&state, BUTTON_OK);
     settings_press(&state, BUTTON_RIGHT);
@@ -313,6 +338,75 @@ static int test_menu_order(void)
     s_pin = "new.py";
     CHECK(hk_menu_get_items(items) == count && items[0].app == &s_qr);
     CHECK(items[count - 1U].shortcut && strcmp(items[count - 1U].shortcut, s_pin) == 0);
+    return 0;
+}
+
+static int test_full_menu_order_upgrade(void)
+{
+    enum { V10_ITEM_COUNT = 24U, V10_PAYLOAD_SIZE = 1700U, HEADER_SIZE = 12U };
+    settings_record_t old = {
+        .magic = SETTINGS_MAGIC,
+        .version = 10U,
+        .payload_size = V10_PAYLOAD_SIZE,
+        .sequence = 21U,
+    };
+    const hk_menu_owner_hooks_t owner = {
+        .enter = menu_open_app, .shortcut_count = full_menu_pin_count,
+        .shortcut_name = full_menu_pin_name, .open_shortcut = menu_open_pin,
+        .read_order = settings_menu_order, .write_order = menu_write_order,
+    };
+    hk_menu_item_t items[HK_MENU_ORDER_CAPACITY];
+    const uint8_t count = g_menu_item_count + full_menu_pin_count();
+    hk_menu_order_key_t *keys = old.payload.menu_order.keys;
+
+    old.payload.screen_brightness = 73U;
+    keys[0].kind = HK_MENU_ORDER_SHORTCUT;
+    strcpy(keys[0].name, s_full_pins[0]);
+    for(uint8_t index = 0U; index < g_menu_item_count; index++)
+    {
+        keys[index + 1U].kind = HK_MENU_ORDER_APP;
+        strcpy(keys[index + 1U].name, g_menu_items[index]->id);
+    }
+    for(uint8_t index = g_menu_item_count + 1U; index < V10_ITEM_COUNT; index++)
+    {
+        keys[index].kind = HK_MENU_ORDER_SHORTCUT;
+        strcpy(keys[index].name, s_full_pins[index - g_menu_item_count]);
+    }
+    memset(s_flash, 0xFF, sizeof(s_flash));
+    uint8_t *record = (uint8_t *)&old;
+    wr32(record + HEADER_SIZE + V10_PAYLOAD_SIZE,
+         crc32_update(0U, record, HEADER_SIZE + V10_PAYLOAD_SIZE));
+    memcpy(s_flash[0], record, HEADER_SIZE + V10_PAYLOAD_SIZE + sizeof(uint32_t));
+    settings_storage_init();
+    CHECK(settings_screen_brightness() == 73U);
+    CHECK(settings_menu_order()->keys[24].kind == 0U);
+
+    menu_view_set(NULL);
+    menu_owner_hooks_set(&owner);
+    CHECK(count == 26U && hk_menu_get_items(items) == count);
+    CHECK(strcmp(items[0].shortcut, s_full_pins[0]) == 0);
+    CHECK(items[1].app == &s_camera);
+    CHECK(strcmp(items[23].shortcut, s_full_pins[5]) == 0);
+    CHECK(strcmp(items[24].shortcut, s_full_pins[6]) == 0);
+    CHECK(strcmp(items[25].shortcut, s_full_pins[7]) == 0);
+
+    /* Save a custom order including both slots that were previously hidden. */
+    hk_menu_item_t last = items[count - 1U];
+    memmove(&items[1], &items[0], (count - 1U) * sizeof(items[0]));
+    items[0] = last;
+    hk_menu_save_order(items, count);
+    CHECK(settings_storage_flush());
+    settings_storage_init();
+    CHECK(settings_screen_brightness() == 73U);
+    CHECK(hk_menu_get_items(items) == count);
+    CHECK(strcmp(items[0].shortcut, s_full_pins[7]) == 0);
+    CHECK(strcmp(items[25].shortcut, s_full_pins[6]) == 0);
+    for(uint8_t index = 0U; index < full_menu_pin_count(); index++)
+    {
+        s_opened_pin = NULL;
+        CHECK(shell_open_shortcut(s_full_pins[index], NULL));
+        CHECK(s_opened_pin && strcmp(s_opened_pin, s_full_pins[index]) == 0);
+    }
     return 0;
 }
 
@@ -851,6 +945,7 @@ int main(int argc, char **argv)
     CHECK(test_object_classes() == 0);
     CHECK(test_camera_and_qr_groups() == 0);
     CHECK(test_menu_order() == 0);
+    CHECK(test_full_menu_order_upgrade() == 0);
     CHECK(test_connection() == 0);
 
     printf("SETTINGS_AUTOSTART_OK uint16=300 migrated_v4=10 record=%u\n",

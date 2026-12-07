@@ -339,8 +339,9 @@ static micropython_binding_result_t binding_display_result(hk_result_t result)
         return MICROPYTHON_BINDING_ERROR_TIMEOUT;
     if(result == HK_ERR_BUSY)
         return MICROPYTHON_BINDING_ERROR_BUSY;
-    if(result == HK_ERR_INVALID_ARGUMENT || result == HK_ERR_INVALID_STATE ||
-       result == HK_ERR_FEATURE_UNAVAILABLE)
+    if(result == HK_ERR_CAPABILITY_ABSENT || result == HK_ERR_FEATURE_UNAVAILABLE)
+        return MICROPYTHON_BINDING_ERROR_UNAVAILABLE;
+    if(result == HK_ERR_INVALID_ARGUMENT || result == HK_ERR_INVALID_STATE)
         return MICROPYTHON_BINDING_ERROR_INVALID_ARGUMENT;
     return MICROPYTHON_BINDING_ERROR_IO;
 }
@@ -424,9 +425,10 @@ static micropython_binding_result_t binding_external_result(hk_result_t result)
 {
     if(result == HK_OK)
         return MICROPYTHON_BINDING_OK;
+    if(result == HK_ERR_CAPABILITY_ABSENT || result == HK_ERR_FEATURE_UNAVAILABLE)
+        return MICROPYTHON_BINDING_ERROR_UNAVAILABLE;
     if(result == HK_ERR_INVALID_ARGUMENT ||
-       result == HK_ERR_INVALID_STATE || result == HK_ERR_NOT_DECLARED ||
-       result == HK_ERR_FEATURE_UNAVAILABLE)
+       result == HK_ERR_INVALID_STATE || result == HK_ERR_NOT_DECLARED)
         return MICROPYTHON_BINDING_ERROR_INVALID_ARGUMENT;
     if(result == HK_ERR_LIMIT)
         return MICROPYTHON_BINDING_ERROR_LIMIT;

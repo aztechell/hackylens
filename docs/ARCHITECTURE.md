@@ -344,17 +344,18 @@ Terminal owns its bounded line ring, viewport, scrolling, font geometry, and log
 
 ## Persistent settings
 
-Both boards save settings in schema v10. The complete record is 1,716 bytes,
-including the launcher order. The order identifies built-in apps by stable
-app ID and pinned scripts by filename. The 88-byte app data block still holds
+Both boards save settings in schema v11. The complete record is 1,976 bytes.
+It stores the order of up to 28 launcher entries, including all eight script
+shortcuts. The order identifies built-in apps by stable app ID and pinned
+scripts by filename. The 88-byte app data block still holds
 APRILTAG preferences and its 587-bit selected-ID map in bytes `0..79` and
 OBJECT DETECT preferences in bytes `80..87`. Distance calibration and the
 OBJECT DETECT class filter have separate fields.
 
 A firmware-only update preserves the settings slots. At boot the loader
-selects the newest valid record and decodes v1 through v9 as well as v10.
+selects the newest valid record and decodes v1 through v11.
 It carries forward the saved display, lighting, camera, connector, autostart,
-and app settings present in the record. A successful save writes v10.
+and app settings present in the record. A successful save writes v11.
 Autostart IDs have been 16-bit since v5. Loading a v4 record zero-extends
 its 8-bit IDs without renumbering them. Pinned script metadata and the
 selected startup script filename remain in userfs.
@@ -363,6 +364,7 @@ Fields missing from older schemas use their defaults.
 
 | Older record | Behavior on load |
 | --- | --- |
+| v10 | The saved order keeps its first 24 slots. Additional available entries follow in their default order. |
 | v1–v5 | Audio volume defaults to 100%. |
 | v1–v6 | The UI accent defaults to Green. |
 | v1–v7 | APRILTAG uses the board's default focal value with distance measurement off. |

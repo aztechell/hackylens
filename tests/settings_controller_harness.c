@@ -172,7 +172,10 @@ static int test_order_repeat(void)
     settings_controller_reset(&state, &s_definition);
     state.page = SETTINGS_PAGE_MENU_ORDER;
     state.order.count = HK_MENU_ORDER_CAPACITY;
-    state.order.items[0].shortcut = "pinned.py";
+    for(uint8_t index = 0U; index < state.order.count; index++)
+        state.order.positions[index] = index;
+    memcpy(state.order.shortcut_names[0], "pinned.py", sizeof("pinned.py"));
+    state.order.shortcut_slots[0] = 1U;
 
     hk_input_event_t event = press(HK_INPUT_BUTTON_OK);
     settings_controller_handle_input(&state, &event);
@@ -192,7 +195,7 @@ static int test_order_repeat(void)
         CHECK(state.order.index == index - 1U);
         settings_controller_tick(&state, HK_INPUT_BUTTON_RIGHT);
         CHECK(state.order.index == index);
-        CHECK(state.order.items[index].shortcut != NULL);
+        CHECK(settings_order_item(&state.order, index).shortcut != NULL);
     }
     CHECK(state.order.top == state.order.count - SETTINGS_ORDER_VISIBLE_ROWS);
     state.dirty = 0U;
@@ -214,7 +217,7 @@ static int test_order_repeat(void)
     settings_controller_handle_input(&state, &event);
     settings_controller_tick(&state, HK_INPUT_BUTTON_LEFT);
     CHECK(!state.order.moving && state.order.index == 0U && state.order.top == 0U);
-    CHECK(strcmp(state.order.items[0].shortcut, "pinned.py") == 0);
+    CHECK(strcmp(settings_order_item(&state.order, 0U).shortcut, "pinned.py") == 0);
     return 0;
 }
 

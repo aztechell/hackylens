@@ -68,6 +68,7 @@ static size_t g_overlay_text_length;
 static test_display_command_t
     g_overlay_commands[LCD_OVERLAY_COMMAND_MAX];
 static uint8_t g_overlay_text[LCD_OVERLAY_TEXT_MAX];
+static hk_result_t g_overlay_edit_result;
 static hk_result_t g_overlay_present_result;
 static hk_result_t g_overlay_release_result;
 static uint8_t g_fail_light_retire;
@@ -75,6 +76,7 @@ static uint32_t g_retired_light_mask;
 static uint64_t g_light_cleanup_deadline;
 static uint64_t g_display_cleanup_deadline;
 static uint64_t g_external_cleanup_deadline;
+static hk_result_t g_external_claim_result;
 static hk_result_t g_external_retire_result;
 static uint8_t g_deadline_mismatch;
 static uint8_t g_cleanup_events[8];
@@ -194,6 +196,7 @@ static void reset_run(void)
     g_overlay_text_length = 0U;
     memset(g_overlay_commands, 0, sizeof(g_overlay_commands));
     memset(g_overlay_text, 0, sizeof(g_overlay_text));
+    g_overlay_edit_result = HK_OK;
     g_overlay_present_result = LCD_OVERLAY_PRESENT_OK;
     memset(g_cleanup_events, 0, sizeof(g_cleanup_events));
     g_cleanup_event_count = 0U;
@@ -212,6 +215,7 @@ static void reset_run(void)
     g_external_operation_active = 0U;
     g_external_request_id = 0U;
     g_external_requested_features = 0U;
+    g_external_claim_result = HK_OK;
     g_schedule = SCHEDULE_TICK_EACH_SLEEP;
     g_run_id++;
     micropython_capability_bridge_prepare(g_run_id);
@@ -428,6 +432,34 @@ static void test_i2c_controller_binding_uses_public_provider(void)
                  "one provider operation must own the whole I2C transaction");
     require_true(g_sleep_calls == 1U,
                  "one bridge tick must drain all available I2C progress");
+}
+
+static void test_unsupported_display_and_external_operations(void)
+{
+    const uint32_t clear[6] = {0U};
+    const uint32_t uart[6] = {115200U};
+    const uint32_t invalid_uart[6] = {1199U};
+
+    reset_run();
+    g_overlay_edit_result = HK_ERR_FEATURE_UNAVAILABLE;
+    require_true(call_binding(MICROPYTHON_BINDING_OP_DISPLAY_CLEAR, clear, NULL, 0U) ==
+        MICROPYTHON_BINDING_ERROR_UNAVAILABLE, "unsupported overlay must report unavailable");
+    g_overlay_edit_result = HK_ERR_INVALID_ARGUMENT;
+    require_true(call_binding(MICROPYTHON_BINDING_OP_DISPLAY_CLEAR, clear, NULL, 0U) ==
+        MICROPYTHON_BINDING_ERROR_INVALID_ARGUMENT, "invalid display request must stay invalid");
+    require_true(g_overlay_command_count == 0U && g_overlay_present_calls == 0U,
+                 "failed overlay edits must not stage or present commands");
+
+    g_external_claim_result = HK_ERR_FEATURE_UNAVAILABLE;
+    require_true(call_binding(MICROPYTHON_BINDING_OP_UART_INIT, uart, NULL, 0U) ==
+        MICROPYTHON_BINDING_ERROR_UNAVAILABLE, "unsupported external mode must report unavailable");
+    g_external_claim_result = HK_ERR_CAPABILITY_ABSENT;
+    require_true(call_binding(MICROPYTHON_BINDING_OP_UART_INIT, uart, NULL, 0U) ==
+        MICROPYTHON_BINDING_ERROR_UNAVAILABLE, "absent external link must report unavailable");
+    require_true(call_binding(MICROPYTHON_BINDING_OP_UART_INIT, invalid_uart, NULL, 0U) ==
+        MICROPYTHON_BINDING_ERROR_INVALID_ARGUMENT, "invalid UART baud must stay invalid");
+    require_true(g_external_suspend_calls == 2U && g_uart_init_calls == 0U,
+                 "failed or invalid UART requests must not configure the connector");
 }
 
 static void test_display_stages_until_present(void)
@@ -823,6 +855,7 @@ int main(int argc, char **argv)
     test_cleanup_is_idempotent();
     test_uart_completion_waits_for_transmitter_drain();
     test_i2c_controller_binding_uses_public_provider();
+    test_unsupported_display_and_external_operations();
     test_display_stages_until_present();
     test_display_cancel_preserves_stage_for_retry();
     test_display_rects_rolls_back_invalid_batch();
@@ -834,13 +867,15 @@ int main(int argc, char **argv)
     test_audio_record_and_stop();
     test_accelerometer_binding();
     test_vision_binding();
-    puts("MICROPYTHON_BINDINGS_OK cases=15");
+    puts("MICROPYTHON_BINDINGS_OK cases=16");
     return 0;
 }
 
 hk_result_t external_link_service_claim(uint64_t features, hk_external_link_t *session)
 {
     g_external_suspend_calls++;
+    if(g_external_claim_result != HK_OK)
+        return g_external_claim_result;
     return hk_external_link_open(hk_external_link_service(), features, session);
 }
 
@@ -991,6 +1026,8 @@ static test_display_command_t g_edit_first;
 hk_result_t hk_display_overlay_edit_begin(const hk_display_t *handle)
 {
     (void)handle;
+    if(g_overlay_edit_result != HK_OK)
+        return g_overlay_edit_result;
     g_edit_commands = g_overlay_command_count;
     g_edit_text = g_overlay_text_length;
     g_edit_first = g_overlay_commands[0];

@@ -86,7 +86,8 @@ frame; the panel is updated by `display_present()`. `display_clear()` starts a
 fresh staged frame, while a successful present replaces the previous Python
 overlay. Coordinates must start on screen; rectangles and text are clipped at
 the right and bottom edges. Invalid dimensions, oversized text, and a command
-or text buffer overflow raise `ValueError`. Script cleanup removes the overlay
+or text buffer overflow raise `ValueError`. An unsupported overlay operation
+raises `OSError` with `capability unavailable`. Script cleanup removes the overlay
 and restores the latest firmware-owned screen.
 
 `display_rects()` takes a `bytes` or `bytearray` with five unsigned 16-bit
@@ -128,6 +129,8 @@ HackyLens external-link service is suspended until script cleanup.
 
 `uart_write()` transparently splits larger values into 256-byte service calls.
 `uart_read()` is non-blocking and may return `b""`.
+An absent connector service or unsupported mode raises `OSError` with
+`capability unavailable`. Invalid UART or I2C arguments raise `ValueError`.
 
 ## External I2C
 

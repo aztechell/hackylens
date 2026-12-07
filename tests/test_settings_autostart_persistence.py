@@ -86,7 +86,7 @@ class SettingsAutostartPersistenceTests(unittest.TestCase):
             subprocess.run([str(executable), "--legacy-focal"], check=True, timeout=30)
             subprocess.run([str(executable), "--unset-focal"], check=True, timeout=30)
         self.assertIn(
-            "SETTINGS_AUTOSTART_OK uint16=300 migrated_v4=10 record=1716",
+            "SETTINGS_AUTOSTART_OK uint16=300 migrated_v4=10 record=1976",
             result.stdout,
         )
 
