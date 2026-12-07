@@ -1,15 +1,18 @@
 # Technical references
 
-## Candidate architecture specification
+## Progressive Programming Architecture
 
-- [HackyLens Architecture Specification v0.1](v0.1/README.md)
-- [Portable service contracts](v0.1/SERVICES.md)
-- [Conformance plan](v0.1/CONFORMANCE.md)
-- [v0.2 candidate amendments](v0.2/README.md) and [focused conformance plan](v0.2/CONFORMANCE.md)
+- [HackyLens Architecture Specification 0.3.0](v0.3/README.md)
+- [Rationale and prior-clause audit](v0.3/SPEC_RATIONALE.md)
+- [Requirements matrix](v0.3/requirements.csv) and [conformance plan](v0.3/CONFORMANCE.md)
 - [K210 implementation mapping](../implementation/K210_SPEC_MAPPING.md)
+- [Conformance suite and evidence](../../conformance/README.md)
 
-The candidate specification has an independent version. The concrete firmware
-contracts below remain unchanged; no conformance claim is made by extraction.
+The candidate specifies the joint interpreted and native development workflow
+and observable service semantics. The [v0.1 specification](v0.1/README.md) and
+[v0.2 amendments](v0.2/README.md) remain available for interpreting historical
+evidence. Architecture claims and the firmware contracts below have separate
+version lines.
 
 [Architecture](../ARCHITECTURE.md) describes the current implementation.
 These references describe public interfaces, resource lifetimes and physical

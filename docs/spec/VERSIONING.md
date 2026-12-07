@@ -6,6 +6,7 @@ experimental; a version number alone does not imply a stability promise.
 
 | Interface | Version | Source |
 |---|---|---|
+| Architecture candidate | 0.3.0 | [Progressive Programming Architecture](v0.3/README.md) |
 | Firmware | 1.0.0 | `VERSION` |
 | App Runtime | 0.3.0 | [App Runtime](APP_RUNTIME.md) |
 | App SDK | 0.5.0 | SDK headers and [App SDK](APP_SDK.md) |

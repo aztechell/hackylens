@@ -1,0 +1,8 @@
+{
+  "id": "uart-logger-port",
+  "wire_hex": "4b fe a5 5a fe ff 00 80 3c e7 a5 5a ff ff ff 7f 87 8c a5 5a 00 00 f4 ff 35 45 a5 5a 00 00 13 00 e0 d2 a5 5a ff ff 01 00 31 33 a5 5a 01 00 0c 00 19 b6 a5 5a 02 00 ff ff a7 74 a5 5a 04",
+  "expect": {
+    "rows": ["65534,-32768", "65535,32767", "0,-12", "2,-1"],
+    "counters": {"accepted": 4, "gaps": 1, "crc_errors": 1, "stale": 2}
+  }
+}

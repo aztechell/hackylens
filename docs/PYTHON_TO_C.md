@@ -2,8 +2,10 @@
 
 Prototype against `hackylens`, then move the application logic into a native
 app using the public App SDK. The C build selects providers from the target
-board. Keep board wiring and drivers behind the SDK. The same app source and
-manifest build for every target that supplies the declared services.
+board. Keep board wiring and drivers behind the SDK. A second target can reuse
+the source when its build and service versions satisfy the declaration. Verify
+that claim by building and exercising the same source on both configurations.
+See the [portable migration contract](spec/v0.3/README.md#ppa-05-migration-contract).
 
 ## Match the calls and data
 
@@ -81,3 +83,14 @@ The [UART Logger study](UART_LOGGER_STUDY.md) exercises this workflow with a
 continuous UART stream and incremental SD writes.
 The [Object Gate study](OBJECT_GATE_STUDY.md) compares both paths with a
 shared model on the K210 KPU and the same decoded detections.
+The [Sky Glide study](SKY_GLIDE_STUDY.md) compares fixed-step rules and
+separately measures presentation and physical input.
+
+Define the fixture before comparing variants. Include the accepted inputs,
+one meaningful boundary or failure, expected outputs/effects and the rule
+used to compare them. Run each variant against those expectations, then
+compare the normalized observations. Keep distinct measures for the task
+result, timing and resource use. Record the board, firmware revision,
+actual shared providers and fixture so the result can be reproduced.
+The [paired-workload conformance cases](spec/v0.3/CONFORMANCE.md#reference-migration-cases)
+show which observations carry across.

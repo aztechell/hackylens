@@ -3,30 +3,23 @@
 HackyLens 1.0.0 is modular firmware built from common `firmware/src` layers,
 the selected `boards/<id>` BSP, and the K210 HAL/startup under `platforms/k210`.
 
-> HackyLens is a layered K210 reference firmware and MicroPython technology
-> preview.
+HackyLens implements both development routes of the
+[Progressive Programming Architecture candidate](spec/v0.3/README.md) on
+K210. Developers can prototype in MicroPython, then carry the task logic and
+fixtures into a native C/C++ application while reusing the device services.
+This page describes the concrete implementation. The
+[K210 mapping](implementation/K210_SPEC_MAPPING.md) records the observed
+behavior and remaining qualification gaps.
 
-This is the current architecture and implementation status. [Roadmap](ROADMAP.md)
-contains product priorities, and the [technical references](spec/README.md)
-describe public interfaces.
-
-The project aims to reuse feature logic across K210 boards, compose firmware
-from isolated native apps, and share hardware services with MicroPython.
-Portability and Python-to-native migration must be demonstrated with real
-applications, measurements and physical ports. They are not established by the
-number of interfaces or by compiling a second board descriptor.
-
-```text
-Native feature apps       MicroPython scripts
-        |                         |
-   App runtime              Python bindings
-        +------------+------------+
-                     |
-              Typed services
-                     |
-              Drivers / K210 HAL
-                     |
-              Selected board BSP
+```mermaid
+flowchart LR
+    Prototype["MicroPython prototype"] --> Script["VM and typed binding"]
+    App["Native C/C++ application"] --> SDK["App Runtime and SDK"]
+    Prototype -.->|Transfer validated logic and fixtures| App
+    Script --> Shared["Shared service and resource state"]
+    SDK --> Shared
+    Shared --> Devices["K210 providers, drivers and HAL"]
+    Board["Selected board BSP"] --> Devices
 ```
 
 Native apps are statically linked C/C++ code; MicroPython executes scripts.

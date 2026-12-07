@@ -14,12 +14,11 @@
 HackyLens provides a compact on-device environment for camera experiments, QR scanning, face recognition, object detection, file browsing, diagnostics, and small interactive apps.
 
 > [!IMPORTANT]
-> HackyLens is a layered K210 reference firmware and MicroPython technology
-> preview. The primary project goal is a lightweight, portable application
-> architecture for robotics hardware: board-independent feature apps, explicit
-> platform capabilities, and a direct path from MicroPython prototypes to native
-> apps. See the [architecture and current status](docs/ARCHITECTURE.md) and
-> [roadmap](docs/ROADMAP.md).
+> HackyLens is K210 reference firmware for the
+> [Progressive Programming Architecture candidate](docs/spec/v0.3/README.md).
+> Prototype on the device in MicroPython, then carry the verified logic into a
+> native C/C++ app using the same device services. The
+> [implementation status](docs/ARCHITECTURE.md) records the current K210 scope.
 
 > [!WARNING]
 > Flashing custom firmware replaces the firmware currently installed on the device. Make sure you are comfortable entering the K210 bootloader and restoring your preferred firmware before proceeding.

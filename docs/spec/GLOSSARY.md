@@ -1,5 +1,9 @@
 # Terms
 
+The [architecture specification](v0.3/README.md#terms-and-claims) defines
+portable terms including execution route, shared service and migration pair.
+The entries below describe the K210 firmware and SDK.
+
 - **Board / BSP:** one physical product and its wiring, descriptor, startup and
   electrical preparation. Apps do not infer hardware from board IDs.
 - **Platform / HAL:** processor-family implementation and bounded peripheral

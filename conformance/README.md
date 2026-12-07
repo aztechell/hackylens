@@ -1,14 +1,66 @@
 # HackyLens conformance observations
 
+The [0.3.0 plan](../docs/spec/v0.3/CONFORMANCE.md) evaluates Progressive
+Programming Architecture. Its matrix covers dual execution, shared typed
+services and authority, migration, portability and bounded resource use.
+Evidence is evaluated by scope. A host parser comparison can pass while a
+whole-device migration requirement remains `NOT RUN`.
+
+## Progressive host observations
+
+Run in the repository root with Python 3.11 or newer and a GCC-compatible
+host C compiler. Set `CC` to select the compiler. Use a fresh bundle directory.
+
+```text
+python -m conformance.runner.progressive --check-matrix
+python -m conformance.adapters.k210.progressive build/conformance/ppa-0.3-host
+python -m conformance.runner.progressive build/conformance/ppa-0.3-host
+```
+
+The adapter reuses the controlled K210 Lights collector and runs the original
+Python UART Logger parser under host Python and the C core under a native host
+harness. Both parsers consume the same [fixed byte stream](fixtures/uart_logger_migration.json)
+with sequence wrap, stale packets, CRC failure, a gap and partial trailing
+input. The independent scorer checks each path against the predetermined
+accepted CSV rows and counters. The underlying Lights fixtures observe
+normalization, validation effects and exclusive conflicts in both directions.
+These scenarios exercise host binding components and workload cores.
+
+The adapter writes `progressive-manifest.json` beside the raw JSONL traces
+and the legacy implementation manifest. The new manifest identifies the
+revision, configuration, environment, fixture/source hashes and trace
+hashes. The scorer accepts the same fixture observations from another
+implementation without executing that implementation. It writes
+`progressive-report.json` with separate observation and requirement
+verdicts. Exit code 1 indicates a contradiction. Code 2 indicates missing
+coverage for an architecture claim. The reference host bundle is expected
+to return 2 when all its observations pass. Target execution, shared
+boundary completeness, actual migration of the full applications and an
+independent portable implementation remain separate checks.
+
+Another collector can supply the same observation types. Use
+`schema_version: 1`, `specification: "0.3.0"`, implementation and exact
+revision, configuration and environment in the manifest. Key
+`fixtures_sha256` by `shared_script` and `uart_logger_migration`, and
+`traces_sha256` by fixture observation ID. Text hashes normalize CRLF to
+LF. Lights traces use the existing [shared service event fixture](fixtures/shared_script.json).
+The UART trace contains one `migration` event per `prototype` and `native`
+route with the SHA-256 of the actual bytes fed to it, accepted `rows` and
+observed `counters`. Define the role, actual execution engine and device or
+host boundary in the manifest. The K210 adapter additionally links the legacy
+manifest and fingerprints both implementations and the native harness.
+
+## Historical v0.1 and v0.2 evidence
+
 The [v0.1 conformance plan](../docs/spec/v0.1/CONFORMANCE.md) defines 20 scenarios.
-This suite currently scores host observations for CT-02, CT-03, CT-04, CT-05,
+Its runner scores host observations for CT-02, CT-03, CT-04, CT-05,
 CT-06, CT-07, CT-08, CT-09, CT-11, CT-14, CT-17, CT-18 and CT-20.
 The [requirement matrix](../docs/spec/v0.1/requirements.csv) determines which
 requirements appear in each report. Current reports can expose violations and
 record partial coverage. Full Core qualification requires additional cases,
 structural evidence and target observations.
 
-## Reproduce the host observations
+### Reproduce the v0.1 host observations
 
 Run from the repository root with Python 3.11 or newer and a host C compiler.
 Set `CC` to select a compiler compatible with GCC-style options. Give collection
@@ -45,7 +97,7 @@ means a check identified a violation. Code 2 means required input did not
 support a verdict. Reports retain separate requirement and observation
 statuses. A requirement can remain `NOT RUN` when an observation passes.
 
-## Bundle format
+### Legacy bundle format
 
 - [Manifest schema](schema/implementation_manifest.schema.json) describes the
   implementation, revision, source variant, environment, evaluated scopes and
@@ -101,7 +153,7 @@ detection. The summary
 records expected failures, observed failures and the source fingerprint for
 each mutation. The output also contains the control, verdicts and raw traces.
 
-## Current evidence
+### Historical reports
 
 The [K210 baseline report](reports/k210-0.9.0-host-baseline/report.md) records a
 runtime-close event timestamp of zero after an earlier event in the same

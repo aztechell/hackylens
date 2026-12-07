@@ -1,0 +1,17 @@
+requirement_id,scope,normative_source,scenario_ids
+PPA-01,Progressive,README.md#ppa-01-two-usable-execution-routes,PN-01
+PPA-02,Progressive,README.md#ppa-02-a-usable-shared-service-surface,PN-01 PN-02
+PPA-03,Progressive,README.md#ppa-03-semantic-correspondence,PN-02
+PPA-04,Progressive,README.md#ppa-04-reuse-the-production-authority,PN-03
+PPA-05,Progressive,README.md#ppa-05-migration-contract,PN-04
+PPA-06,Progressive,README.md#ppa-06-demonstrate-functional-equivalence,PN-04
+PPA-07,Progressive,README.md#ppa-07-public-boundary,PN-05
+PPA-08,Progressive,README.md#ppa-08-state-exactly-what-is-portable,PN-05
+PPA-09,Progressive,README.md#ppa-09-finite-resource-budgets,PN-06
+PPA-10,Progressive,README.md#ppa-10-explicit-resource-ownership,PN-03 PN-07
+PPA-11,Progressive,README.md#ppa-11-safe-completion-and-reuse,PN-07
+PPA-12,Progressive,README.md#ppa-12-bounded-progress-and-terminal-outcomes,PN-06 PN-07
+PPA-13,Progressive,README.md#ppa-13-admission-stop-and-failure,PN-06 PN-07
+PPA-14,Progressive,README.md#ppa-14-versioned-configuration-and-admission,PN-01 PN-10
+PPA-15,Recovery,README.md#ppa-15-independent-recovery,PN-08
+PPA-16,Launcher pinning,README.md#ppa-16-reachable-persisted-launcher-entries,PN-09
