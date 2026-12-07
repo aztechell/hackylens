@@ -163,7 +163,7 @@ static hk_result_t fake_event(
 
 static hk_result_t fake_render(
     const hk_app_context_t *ctx,
-    hk_app_runtime_surface_t *surface)
+    hk_app_surface_t surface)
 {
     (void)surface;
     trace('R');
@@ -322,6 +322,8 @@ static int check_normal_lifecycle(void)
     CHECK(hk_app_runtime_validate_token(&runtime, fixture.token) == HK_OK);
     event.kind = HK_APP_EVENT_TIMER;
     CHECK(hk_app_runtime_event(&runtime, &event) == HK_OK);
+    surface.context_generation = runtime.context_generation;
+    surface.valid = 1U;
     CHECK(hk_app_runtime_render_callback(&runtime, &surface) == HK_OK);
     CHECK(hk_app_runtime_stop(&runtime, HK_APP_STOP_BACK) == HK_OK);
     CHECK(strcmp(fixture.trace, "ISETREDXO") == 0);
@@ -422,6 +424,8 @@ static int check_running_faults(void)
         }
         else
         {
+            surface.context_generation = runtime.context_generation;
+            surface.valid = 1U;
             result = hk_app_runtime_render_callback(&runtime, &surface);
             CHECK(result == HK_ERR_IO);
             CHECK(hk_app_runtime_state(&runtime) == HK_APP_RUNTIME_RUNNING);
@@ -705,7 +709,7 @@ static hk_result_t benchmark_event(
 
 static hk_result_t benchmark_render(
     const hk_app_context_t *ctx,
-    hk_app_runtime_surface_t *surface)
+    hk_app_surface_t surface)
 {
     (void)ctx;
     (void)surface;

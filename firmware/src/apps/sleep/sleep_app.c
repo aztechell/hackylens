@@ -84,7 +84,7 @@ static hk_result_t sleep_event(
 }
 
 static hk_result_t sleep_render(
-    const hk_app_context_t *ctx, hk_app_surface_t *surface)
+    const hk_app_context_t *ctx, hk_app_surface_t surface)
 {
     (void)ctx;
     return sleep_view_render(surface);

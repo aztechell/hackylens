@@ -44,6 +44,7 @@ hk_result_t audio_stream_poll(hk_audio_owner_t owner);
 uint32_t audio_stream_frames(hk_audio_owner_t owner);
 void audio_stream_end(hk_audio_owner_t owner);
 void audio_stream_cancel(hk_audio_owner_t owner);
+hk_result_t audio_stream_cancel_until(hk_audio_owner_t owner, hk_deadline_t deadline);
 uint8_t audio_service_volume(void);
 hk_result_t audio_service_set_volume(uint8_t percent);
 

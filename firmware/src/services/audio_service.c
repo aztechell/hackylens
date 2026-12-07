@@ -19,12 +19,12 @@ static hk_result_t audio_poll_owner(hk_audio_owner_t owner)
     return result;
 }
 
-static hk_result_t audio_cancel_owner(hk_audio_owner_t owner)
+static hk_result_t audio_cancel_owner(hk_audio_owner_t owner, const hk_deadline_t *deadline)
 {
     if(s_owner != owner)
         return HK_OK;
     s_owner = 0U;
-    return hal_audio_cancel();
+    return deadline ? hal_audio_cancel_until(*deadline) : hal_audio_cancel();
 }
 #endif
 
@@ -67,7 +67,7 @@ hk_result_t audio_service_poll(hk_audio_owner_t owner)
 hk_result_t audio_service_cancel(hk_audio_owner_t owner)
 {
 #if HK_BOARD_AUDIO_ES8374
-    return audio_cancel_owner(owner);
+    return audio_cancel_owner(owner, NULL);
 #else
     (void)owner;
     return HK_OK;
@@ -125,7 +125,12 @@ void audio_stream_end(hk_audio_owner_t owner)
 
 void audio_stream_cancel(hk_audio_owner_t owner)
 {
-    (void)audio_cancel_owner(owner);
+    (void)audio_cancel_owner(owner, NULL);
+}
+
+hk_result_t audio_stream_cancel_until(hk_audio_owner_t owner, hk_deadline_t deadline)
+{
+    return audio_cancel_owner(owner, &deadline);
 }
 
 #endif

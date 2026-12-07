@@ -35,7 +35,7 @@ static const char *buttons_view_status(
 }
 
 static hk_result_t draw_text(
-    hk_app_surface_t *surface,
+    hk_app_surface_t surface,
     int32_t x,
     int32_t y,
     uint32_t width,
@@ -50,7 +50,7 @@ static hk_result_t draw_text(
 }
 
 hk_result_t buttons_view_render(
-    hk_app_surface_t *surface, const buttons_view_state_t *state)
+    hk_app_surface_t surface, const buttons_view_state_t *state)
 {
     hk_display_info_t info = {0};
     hk_display_rect_t bar;

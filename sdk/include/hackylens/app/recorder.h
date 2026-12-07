@@ -43,7 +43,7 @@ const char *hk_recorder_action(const hk_app_context_t *ctx, hk_recorder_action_t
                                int16_t value);
 hk_result_t hk_recorder_retire(const hk_app_context_t *ctx, hk_deadline_t deadline);
 hk_result_t hk_recorder_player_redraw(const hk_app_context_t *ctx, uint16_t width, uint8_t full);
-hk_result_t hk_recorder_player_render(const hk_app_context_t *ctx, hk_app_surface_t *surface,
+hk_result_t hk_recorder_player_render(const hk_app_context_t *ctx, hk_app_surface_t surface,
                                       const char *message, uint8_t full);
 
 #ifdef __cplusplus

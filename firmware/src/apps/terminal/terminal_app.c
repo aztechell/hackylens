@@ -93,7 +93,7 @@ static hk_result_t terminal_event(
 }
 
 static hk_result_t terminal_render(
-    const hk_app_context_t *ctx, hk_app_surface_t *surface)
+    const hk_app_context_t *ctx, hk_app_surface_t surface)
 {
     terminal_state_t *state = NULL;
     hk_result_t result = terminal_state_from(ctx, &state);

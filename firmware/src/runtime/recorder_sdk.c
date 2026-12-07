@@ -27,7 +27,7 @@ hk_result_t hk_recorder_player_redraw(const hk_app_context_t *ctx, uint16_t widt
     return result == HK_OK ? audio_player_redraw(ctx, width, full) : result;
 }
 
-hk_result_t hk_recorder_player_render(const hk_app_context_t *ctx, hk_app_surface_t *surface,
+hk_result_t hk_recorder_player_render(const hk_app_context_t *ctx, hk_app_surface_t surface,
                                       const char *message, uint8_t full)
 {
     hk_result_t result = validate_recorder(ctx);
@@ -114,9 +114,13 @@ hk_result_t hk_recorder_retire(const hk_app_context_t *ctx, hk_deadline_t deadli
     hk_result_t result = validate_recorder(ctx);
     if(result != HK_OK)
         return result;
-    audio_player_close(RECORDER_OWNER);
+    hk_result_t player = audio_player_close_until(RECORDER_OWNER, deadline);
     /* A forced app switch must not start SD writes during teardown. */
-    audio_recording_close(1U);
+    hk_result_t recording = audio_recording_discard_until(deadline);
+    if(player != HK_OK)
+        return player;
+    if(recording != HK_OK)
+        return recording;
     const hk_time_t *time;
     uint64_t now;
     result = hk_app_context_time(ctx, &time);

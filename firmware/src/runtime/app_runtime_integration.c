@@ -249,7 +249,7 @@ static hk_result_t surface_lock(void *user, hk_display_surface_t *pixels)
 static hk_result_t render_begin(
     void *user,
     const hk_app_runtime_t *runtime,
-    hk_app_surface_t *surface)
+    hk_app_runtime_surface_t *surface)
 {
     static const hk_app_surface_ops_t surface_ops = {
         .invalidate = surface_invalidate,

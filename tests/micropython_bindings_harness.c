@@ -7,7 +7,7 @@
 #include "micropython_binding_test_platform.h"
 #include "micropython_capability_bridge.h"
 #include "audio_service.h"
-#include "display_stage_private.h"
+#include <hackylens/capability/display_overlay.h>
 #include "vision_result_service.h"
 #ifdef HK_K210_SHARED_SCRIPT_TRACE
 #include "k210_shared_script_fixture.h"
@@ -971,46 +971,49 @@ hk_result_t hk_display_text(
         utf8, size_bytes, 0U);
 }
 
-hk_result_t hk_display_present(
+hk_result_t hk_display_overlay_present(
     const hk_display_t *handle,
-    hk_deadline_t deadline, const hk_cancel_t *cancel)
+    hk_deadline_t deadline, const hk_cancel_t *cancel, uint8_t *has_commands)
 {
     (void)handle;
     (void)deadline;
     if(cancel && cancel->probe && cancel->probe(cancel->context))
         return HK_ERR_CANCELLED;
     g_overlay_present_calls++;
+    if(g_overlay_present_result == HK_OK)
+        *has_commands = g_overlay_command_count != 0U;
     return g_overlay_present_result;
 }
 
-hk_result_t hk_display_stage_checkpoint(
-    const hk_display_t *handle,
-    uint16_t *commands, uint16_t *text_bytes)
+static size_t g_edit_commands, g_edit_text;
+static test_display_command_t g_edit_first;
+
+hk_result_t hk_display_overlay_edit_begin(const hk_display_t *handle)
 {
     (void)handle;
-    *commands = (uint16_t)g_overlay_command_count;
-    *text_bytes = (uint16_t)g_overlay_text_length;
+    g_edit_commands = g_overlay_command_count;
+    g_edit_text = g_overlay_text_length;
+    g_edit_first = g_overlay_commands[0];
     return HK_OK;
 }
 
-hk_result_t hk_display_stage_restore(
-    const hk_display_t *handle,
-    uint16_t commands, uint16_t text_bytes)
+hk_result_t hk_display_overlay_edit_finish(const hk_display_t *handle, uint8_t rollback)
 {
     (void)handle;
-    if(commands > LCD_OVERLAY_COMMAND_MAX ||
-       text_bytes > LCD_OVERLAY_TEXT_MAX)
-        return HK_ERR_INVALID_ARGUMENT;
-    g_overlay_command_count = commands;
-    g_overlay_text_length = text_bytes;
+    if(rollback)
+    {
+        g_overlay_commands[0] = g_edit_first;
+        g_overlay_command_count = g_edit_commands;
+        g_overlay_text_length = g_edit_text;
+    }
     return HK_OK;
 }
 
-hk_result_t hk_display_stage_keep_last_clear(
-    const hk_display_t *handle)
+hk_result_t hk_display_overlay_replace(const hk_display_t *handle, const uint16_t *color)
 {
-    (void)handle;
-    return HK_OK;
+    g_overlay_command_count = 0U;
+    g_overlay_text_length = 0U;
+    return color ? hk_display_clear(handle, *color) : HK_OK;
 }
 
 #ifndef HK_K210_SHARED_SCRIPT_TRACE

@@ -24,7 +24,7 @@ hk_result_t audio_player_redraw(const hk_app_context_t *ctx, uint16_t width, uin
     return hk_app_context_request_render(ctx, full ? NULL : &body);
 }
 
-hk_result_t audio_player_draw(hk_app_surface_t *surface, const audio_player_view_t *player,
+hk_result_t audio_player_draw(hk_app_surface_t surface, const audio_player_view_t *player,
                               uint8_t volume, const char *message, uint8_t full)
 {
     hk_app_panel_t panel = hk_app_panel_begin(surface);

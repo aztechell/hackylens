@@ -1,9 +1,9 @@
 ---
 contract-id: hackylens.feature-app-sdk
 owner: platform-architecture
-version: 0.4.0
+version: 0.5.0
 stability: experimental
-compatibility-app-runtime: >=0.2.0,<0.3.0
+compatibility-app-runtime: >=0.3.0,<0.4.0
 compatibility-app-manifest: >=0.1.0,<0.3.0
 compatibility-capability-api: >=0.1.0,<0.2.0
 ---
@@ -41,7 +41,7 @@ language-boundary reason recorded in the contract; naming convenience is not
 sufficient.
 
 The canonical umbrella is `sdk/include/hackylens/app.h`. It publishes the
-Feature App SDK `0.4.0` version, the accepted App Runtime range `[0.2.0, 0.3.0)`,
+Feature App SDK `0.5.0` version, the accepted App Runtime range `[0.3.0, 0.4.0)`,
 Capability API range `[0.1.0, 0.2.0)`, and Native App Manifest schema major `1`
 as numeric compile-time metadata. `sdk/include/hackylens/app/runtime.h` owns the
 public lifecycle callback typedefs and immutable `hk_app_v2_entry_t` definition;
@@ -75,10 +75,10 @@ the common panel and repainting the body when the displayed value changes.
 
 ## App-facing contracts
 
-SDK `0.4.x` defines or re-exports:
+SDK `0.5.x` defines or re-exports:
 
 - lifecycle callback types `start`, `event`, `render`, and `stop`, plus stop
-  reasons from App Runtime `0.2.x`;
+  reasons from App Runtime `0.3.x`;
 - the borrowed, generation-checked `hk_app_context_t` interface;
 - ordered app events, including Timer and Runtime Close;
 - the bounded view/surface interface backed by a runtime-owned Display session;
@@ -154,15 +154,14 @@ or `HK_ERR_LIMIT` if its operation counter is exhausted. A completed or revoked
 token returns `HK_ERR_STALE_HANDLE` on another completion or cancellation.
 
 `hk_app_context_request_render` records a full or rectangular invalidation.
-The fixed limit is eight rectangles. `hk_app_surface_t` is opaque and borrowed
-only for the current `render` callback. Its API permits display information,
+The fixed limit is eight rectangles. `hk_app_surface_t` is an opaque value
+valid only for the current `render` callback. Its API permits display information,
 invalidation, clear, rectangle, text, blit, and lock of the runtime-owned BASE
 backing store; it deliberately has
 no present, batch, plane-ownership, framebuffer-ownership, LCD, driver, HAL, or
 platform operation. `hk_app_surface_lock` and command-batch drawing are
-mutually exclusive for one render pass. Retaining a surface pointer after callback return is an SDK
-contract violation and every use outside that borrow returns a stale-handle
-error when observable by the runtime.
+mutually exclusive for one render pass. Passing an expired token to a drawing
+API returns a stale-handle error before accessing the Display transaction.
 
 `<hackylens/app/panel.h>` provides the standard bordered panel, full-height
 labels with alignment and ellipsis, status text, and a volume meter. A panel
@@ -275,11 +274,11 @@ headers is not SDK conformance.
 
 ## Compatibility
 
-SDK `0.4.x` accepts App Runtime `0.2.x`, Native App Manifest `0.1.x` and `0.2.x`
-with schema major `1`, and Capability API `0.1.x`. SDK `0.4.0` adds camera,
-data files and PCM.
-Earlier lifecycle-v2 app sources continue to use the same lifecycle and
-context ABI.
+SDK `0.5.x` accepts App Runtime `0.3.x`, Native App Manifest `0.1.x` and `0.2.x`
+with schema major `1`, and Capability API `0.1.x`. For migration, declare
+render callbacks and drawing helpers with `hk_app_surface_t surface` and
+pass the value directly to drawing functions. Recompile native app objects
+with the new headers.
 
 All bundled apps use the same runtime entry. No legacy adapter or
 manifest lifecycle selector remains. Menu, BACK, autostart, debug forced exit,

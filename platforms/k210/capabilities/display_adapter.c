@@ -76,8 +76,17 @@ typedef struct
     uint16_t command_count;
     uint16_t text_bytes;
     uint16_t dirty_count;
-    display_command_t rollback_first;
-    uint8_t rollback_first_valid;
+    struct
+    {
+        display_command_t first;
+        hk_display_rect_t clip;
+        hk_display_rect_t dirty[K210_DISPLAY_MAX_DIRTY_RECTS];
+        uint16_t command_count;
+        uint16_t text_bytes;
+        uint16_t dirty_count;
+        uint8_t active;
+        uint8_t replaced;
+    } edit;
     uint8_t kind;
 } display_stage_t;
 
@@ -310,7 +319,8 @@ static void stage_reset(display_stage_t *stage)
     stage->text_bytes = 0U;
     stage->dirty_count = 0U;
     stage->borrow = (display_borrow_t){0};
-    stage->rollback_first_valid = 0U;
+    stage->edit.active = 0U;
+    stage->edit.replaced = 0U;
     stage->kind = DISPLAY_STAGE_NONE;
 }
 
@@ -726,6 +736,8 @@ static hk_result_t append_command(
 
     if(result != HK_OK)
         return result;
+    if(stage->edit.replaced)
+        return HK_ERR_INVALID_STATE;
     if(rect_empty(&command.rect))
         return HK_OK;
     if(stage->command_count >= K210_DISPLAY_MAX_COMMANDS ||
@@ -977,9 +989,9 @@ static hk_result_t repair_regions(
         deadline, cancel, progress);
 }
 
-static hk_result_t k210_display_present(
+static hk_result_t present(
     void *context, const hk_display_t *session,
-    hk_deadline_t deadline, const hk_cancel_t *cancel)
+    hk_deadline_t deadline, const hk_cancel_t *cancel, uint8_t *keep_overlay)
 {
     k210_display_state_t *state = (k210_display_state_t *)context;
     display_plane_t *plane;
@@ -1003,7 +1015,11 @@ static hk_result_t k210_display_present(
         surface = &state->surface;
     else
         return HK_ERR_INVALID_STATE;
+    if(stage && stage->edit.active)
+        return HK_ERR_INVALID_STATE;
     plane = find_plane(state, session);
+    if(keep_overlay && (!stage || plane->plane != HK_DISPLAY_PLANE_OVERLAY))
+        return HK_ERR_INVALID_STATE;
     result = terminal_result(deadline, cancel);
     if(result != HK_OK)
         return result;
@@ -1063,6 +1079,11 @@ static hk_result_t k210_display_present(
         shadow_apply(stage);
     if(plane->committed_generation != UINT32_MAX)
         plane->committed_generation++;
+    if(keep_overlay)
+    {
+        *keep_overlay = stage->command_count != 0U;
+        return HK_OK;
+    }
     if(stage)
     {
         stage_reset(stage);
@@ -1075,6 +1096,13 @@ static hk_result_t k210_display_present(
         state->surface.active = 0U;
     }
     return HK_OK;
+}
+
+static hk_result_t k210_display_present(
+    void *context, const hk_display_t *session,
+    hk_deadline_t deadline, const hk_cancel_t *cancel)
+{
+    return present(context, session, deadline, cancel, NULL);
 }
 
 static hk_result_t k210_display_abort(
@@ -1102,86 +1130,83 @@ static hk_result_t k210_display_abort(
     return HK_OK;
 }
 
-static hk_result_t k210_display_checkpoint(
-    void *context, const hk_display_t *session,
-    uint16_t *commands, uint16_t *text_bytes)
+static hk_result_t k210_overlay_edit_begin(void *context, const hk_display_t *session)
 {
-    k210_display_state_t *state = (k210_display_state_t *)context;
     display_stage_t *stage;
-    hk_result_t result = stage_for(
-        state, session, DISPLAY_STAGE_BATCH, NULL, &stage);
-
+    hk_result_t result = stage_for(context, session, DISPLAY_STAGE_BATCH, NULL, &stage);
     if(result != HK_OK)
         return result;
-    *commands = stage->command_count;
-    *text_bytes = stage->text_bytes;
-    stage->rollback_first_valid = 0U;
-    return HK_OK;
-}
-
-static void dirty_rebuild(display_stage_t *stage)
-{
-    stage->dirty_count = 0U;
-    for(uint16_t index = 0U; index < stage->command_count; index++)
-        (void)dirty_add(stage->dirty, &stage->dirty_count,
-                        &stage->commands[index].rect);
-}
-
-static hk_result_t k210_display_restore(
-    void *context, const hk_display_t *session,
-    uint16_t commands, uint16_t text_bytes)
-{
-    k210_display_state_t *state = (k210_display_state_t *)context;
-    display_stage_t *stage;
-    hk_result_t result = stage_for(
-        state, session, DISPLAY_STAGE_BATCH, NULL, &stage);
-
-    if(result != HK_OK)
-        return result;
-    if(commands > K210_DISPLAY_MAX_COMMANDS ||
-       text_bytes > K210_DISPLAY_MAX_TEXT_BYTES)
-        return HK_ERR_INVALID_ARGUMENT;
-    if(commands == 0U && stage->command_count != 0U)
-    {
-        stage->rollback_first = stage->commands[0];
-        stage->rollback_first_valid = 1U;
-    }
-    if(stage->rollback_first_valid && commands != 0U)
-        stage->commands[0] = stage->rollback_first;
-    stage->command_count = commands;
-    stage->text_bytes = text_bytes;
-    if(commands == 0U)
-        stage->borrow = (display_borrow_t){0};
-    dirty_rebuild(stage);
-    return HK_OK;
-}
-
-static hk_result_t k210_display_keep_last_clear(
-    void *context, const hk_display_t *session)
-{
-    k210_display_state_t *state = (k210_display_state_t *)context;
-    display_stage_t *stage;
-    display_command_t command;
-    hk_result_t result = stage_for(
-        state, session, DISPLAY_STAGE_BATCH, NULL, &stage);
-
-    if(result != HK_OK)
-        return result;
-    if(stage->command_count == 0U ||
-       stage->commands[stage->command_count - 1U].type != DISPLAY_COMMAND_CLEAR)
+    if(stage->edit.active)
         return HK_ERR_INVALID_STATE;
-    command = stage->commands[stage->command_count - 1U];
-    if(stage->command_count > 1U)
-    {
-        stage->rollback_first = stage->commands[0];
-        stage->rollback_first_valid = 1U;
-    }
-    stage->commands[0] = command;
-    stage->command_count = 1U;
-    stage->text_bytes = 0U;
-    stage->borrow = (display_borrow_t){0};
-    dirty_rebuild(stage);
+
+    if(stage->command_count)
+        stage->edit.first = stage->commands[0];
+    stage->edit.clip = stage->clip;
+    memcpy(stage->edit.dirty, stage->dirty, sizeof(stage->edit.dirty));
+    stage->edit.command_count = stage->command_count;
+    stage->edit.text_bytes = stage->text_bytes;
+    stage->edit.dirty_count = stage->dirty_count;
+    stage->edit.active = 1U;
     return HK_OK;
+}
+
+static hk_result_t k210_overlay_edit_finish(
+    void *context, const hk_display_t *session, uint8_t rollback)
+{
+    display_stage_t *stage;
+    hk_result_t result = stage_for(context, session, DISPLAY_STAGE_BATCH, NULL, &stage);
+    if(result != HK_OK)
+        return result;
+    if(!stage->edit.active)
+        return HK_ERR_INVALID_STATE;
+
+    if(rollback)
+    {
+        if(stage->edit.replaced && stage->edit.command_count)
+            stage->commands[0] = stage->edit.first;
+        stage->clip = stage->edit.clip;
+        memcpy(stage->dirty, stage->edit.dirty, sizeof(stage->edit.dirty));
+        stage->command_count = stage->edit.command_count;
+        stage->text_bytes = stage->edit.text_bytes;
+        stage->dirty_count = stage->edit.dirty_count;
+    }
+    stage->edit.active = 0U;
+    stage->edit.replaced = 0U;
+    return HK_OK;
+}
+
+static hk_result_t k210_overlay_replace(
+    void *context, const hk_display_t *session, const uint16_t *color)
+{
+    display_stage_t *stage;
+    hk_result_t result = stage_for(context, session, DISPLAY_STAGE_BATCH, NULL, &stage);
+    if(result != HK_OK)
+        return result;
+    if(stage->edit.replaced || (stage->edit.active &&
+       stage->command_count != stage->edit.command_count))
+        return HK_ERR_INVALID_STATE;
+
+    stage->command_count = 0U;
+    stage->text_bytes = 0U;
+    stage->dirty_count = 0U;
+    if(color && !rect_empty(&stage->clip))
+    {
+        stage->commands[0] = (display_command_t){
+            .rect = stage->clip, .type = DISPLAY_COMMAND_CLEAR, .color = *color,
+        };
+        stage->dirty[0] = stage->clip;
+        stage->command_count = 1U;
+        stage->dirty_count = 1U;
+    }
+    stage->edit.replaced = stage->edit.active;
+    return HK_OK;
+}
+
+static hk_result_t k210_overlay_present(
+    void *context, const hk_display_t *session, hk_deadline_t deadline,
+    const hk_cancel_t *cancel, uint8_t *has_commands)
+{
+    return present(context, session, deadline, cancel, has_commands);
 }
 
 static hk_result_t k210_display_close(
@@ -1275,7 +1300,8 @@ const hk_display_service_t hk_display_binding = {
     .surface_acquire = k210_display_surface,
     .present = k210_display_present,
     .abort = k210_display_abort,
-    .stage_checkpoint = k210_display_checkpoint,
-    .stage_restore = k210_display_restore,
-    .stage_keep_last_clear = k210_display_keep_last_clear,
+    .overlay_edit_begin = k210_overlay_edit_begin,
+    .overlay_edit_finish = k210_overlay_edit_finish,
+    .overlay_replace = k210_overlay_replace,
+    .overlay_present = k210_overlay_present,
 };

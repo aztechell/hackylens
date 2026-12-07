@@ -448,9 +448,10 @@ hk_result_t hk_app_runtime_event(
 
 hk_result_t hk_app_runtime_render_callback(
     hk_app_runtime_t *runtime,
-    hk_app_surface_t *surface)
+    hk_app_runtime_surface_t *surface)
 {
     hk_result_t result;
+    hk_app_surface_t token;
 
     if(!runtime || !surface)
         return HK_ERR_INVALID_ARGUMENT;
@@ -462,8 +463,13 @@ hk_result_t hk_app_runtime_render_callback(
     if(result != HK_OK)
         return result;
     runtime->stage = HK_APP_STAGE_RUNNING;
-    return finish_callback(
-        runtime, runtime->descriptor->entry->render(&runtime->context, surface));
+    result = hk_app_surface_private_activate(surface, runtime->context_generation, &token);
+    if(result == HK_OK)
+    {
+        result = runtime->descriptor->entry->render(&runtime->context, token);
+        hk_app_surface_private_deactivate();
+    }
+    return finish_callback(runtime, result);
 }
 
 hk_app_runtime_state_t hk_app_runtime_state(const hk_app_runtime_t *runtime)

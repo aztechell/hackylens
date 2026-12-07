@@ -21,22 +21,25 @@ typedef struct
     hk_result_t (*lock)(void *user, hk_display_surface_t *pixels);
 } hk_app_surface_ops_t;
 
-struct hk_app_surface
+typedef struct
 {
-    uint16_t struct_size;
-    uint16_t struct_version;
     uint32_t context_generation;
     hk_display_info_t info;
     hk_app_surface_ops_t ops;
     uint8_t valid;
     uint8_t invalidated;
-};
+} hk_app_runtime_surface_t;
 
 hk_result_t hk_app_surface_private_init(
-    hk_app_surface_t *surface,
+    hk_app_runtime_surface_t *surface,
     uint32_t context_generation,
     const hk_display_info_t *info,
     const hk_app_surface_ops_t *ops);
-void hk_app_surface_private_invalidate(hk_app_surface_t *surface);
+void hk_app_surface_private_invalidate(hk_app_runtime_surface_t *surface);
+hk_result_t hk_app_surface_private_invalidate_region(
+    hk_app_runtime_surface_t *surface, const hk_display_rect_t *region);
+hk_result_t hk_app_surface_private_activate(
+    hk_app_runtime_surface_t *surface, uint32_t context_generation, hk_app_surface_t *token);
+void hk_app_surface_private_deactivate(void);
 
 #endif

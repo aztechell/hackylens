@@ -122,7 +122,7 @@ static hk_result_t settings_event(
 }
 
 static hk_result_t settings_render(
-    const hk_app_context_t *ctx, hk_app_surface_t *surface)
+    const hk_app_context_t *ctx, hk_app_surface_t surface)
 {
     settings_state_t *state = NULL;
     hk_result_t result = settings_state_from(ctx, &state);

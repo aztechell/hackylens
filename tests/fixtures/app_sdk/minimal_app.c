@@ -107,7 +107,7 @@ static hk_result_t minimal_event(
 
 static hk_result_t minimal_render(
     const hk_app_context_t *ctx,
-    hk_app_surface_t *surface)
+    hk_app_surface_t surface)
 {
     minimal_state_t *state = NULL;
     hk_display_info_t info = {0};

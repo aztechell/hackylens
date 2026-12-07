@@ -195,6 +195,11 @@ void hal_audio_stream_end(void) {}
 uint32_t hal_audio_stream_frames(void) { return output_frames; }
 hk_result_t hal_audio_poll(void) { return last_block ? HK_OK : HK_PENDING; }
 hk_result_t hal_audio_cancel(void) { cancel_count++; return HK_OK; }
+hk_result_t hal_audio_cancel_until(hk_deadline_t deadline)
+{
+    (void)deadline;
+    return hal_audio_cancel();
+}
 
 static void stereo_wave(uint32_t rate)
 {

@@ -1,6 +1,8 @@
 #ifndef CAMERA_STATUS_H
 #define CAMERA_STATUS_H
 
+#include <hackylens/capability/common.h>
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -37,6 +39,6 @@ void camera_service_format_fps(char *line, size_t line_size);
 void camera_service_fps_reset(void);
 void camera_service_fps_note_present(uint32_t compose_us, uint32_t present_us);
 void camera_service_fps_on_frame(void);
-uint8_t camera_service_toggle_colorbar(void);
+hk_result_t camera_service_toggle_colorbar(uint8_t *enabled);
 
 #endif

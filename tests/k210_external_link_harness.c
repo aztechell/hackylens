@@ -64,7 +64,7 @@ uint64_t hal_time_us(void)
     return s_now_us;
 }
 
-void hal_external_uart_init(uint32_t baud,
+uint8_t hal_external_uart_init(uint32_t baud,
                             hal_external_uart_receive_fn receive,
                             void *context)
 {
@@ -78,17 +78,21 @@ void hal_external_uart_init(uint32_t baud,
     s_uart_rx_size = 0U;
     s_uart_receive = receive;
     s_uart_receive_context = context;
+    return 1U;
 }
 
-void hal_external_uart_stop(void)
+uint8_t hal_external_uart_stop(uint64_t deadline_us)
 {
+    (void)deadline_us;
 #ifdef HK_K210_EXTERNAL_LINK_TRACE
-    s_route_calls++;
+    if(s_uart_receive)
+        s_route_calls++;
 #endif
     s_uart_receive = NULL;
     s_uart_receive_context = NULL;
     s_uart_rx_head = 0U;
     s_uart_rx_size = 0U;
+    return 1U;
 }
 
 uint8_t hal_external_uart_collect_rx(void)
@@ -124,7 +128,7 @@ uint8_t hal_external_uart_tx_idle(void)
     return 1U;
 }
 
-void hal_external_i2c_init(
+uint8_t hal_external_i2c_init(
     uint8_t address, const hal_external_i2c_callbacks_t *callbacks)
 {
 #ifdef HK_K210_EXTERNAL_LINK_TRACE
@@ -133,9 +137,10 @@ void hal_external_i2c_init(
     (void)address;
     s_i2c_active = 1U;
     s_target_callbacks = callbacks;
+    return 1U;
 }
 
-void hal_external_i2c_controller_start(
+uint8_t hal_external_i2c_controller_start(
     uint8_t address, uint32_t frequency_hz,
     const uint8_t *tx, uint32_t tx_size,
     uint8_t *rx, uint32_t rx_size)
@@ -156,7 +161,7 @@ void hal_external_i2c_controller_start(
         s_held_rx = rx;
         s_held_rx_bytes = rx_size;
         s_i2c_rx_size = 0;
-        return;
+        return 1U;
     }
 #endif
     for(uint32_t index = 0U; index < rx_size; ++index)
@@ -168,6 +173,7 @@ void hal_external_i2c_controller_start(
         s_i2c_source_position++;
         rx[index] = value;
     }
+    return 1U;
 }
 
 uint8_t hal_external_i2c_controller_aborted(void)
@@ -223,10 +229,12 @@ void hal_external_i2c_target_unlock(uint32_t state)
     }
 }
 
-void hal_external_i2c_stop(void)
+uint8_t hal_external_i2c_stop(uint64_t deadline_us)
 {
+    (void)deadline_us;
 #ifdef HK_K210_EXTERNAL_LINK_TRACE
-    s_route_calls++;
+    if(s_i2c_active)
+        s_route_calls++;
     s_held_rx = NULL;
     s_held_rx_bytes = 0;
 #endif
@@ -234,6 +242,7 @@ void hal_external_i2c_stop(void)
     s_target_callbacks = NULL;
     s_i2c_rx_head = 0U;
     s_i2c_rx_size = 0U;
+    return 1U;
 }
 
 static void backend_reset(void)

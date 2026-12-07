@@ -12,7 +12,7 @@ extern "C" {
 #define HK_APP_EVENT_VERSION 1U
 #define HK_APP_WAKEUP_TOKEN_VERSION 2U
 #define HK_APP_MAX_PENDING_WAKEUPS 8U
-#define HK_APP_SURFACE_VERSION 1U
+#define HK_APP_SURFACE_VERSION 2U
 #define HK_APP_MAX_INVALIDATIONS 8U
 #define HK_APP_STATE_ALIGNMENT 16U
 
@@ -89,7 +89,8 @@ typedef struct
     } data;
 } hk_app_event_t;
 
-typedef struct hk_app_surface hk_app_surface_t;
+/* Opaque callback-scoped surface token. Zero does not name a surface. */
+typedef uint64_t hk_app_surface_t;
 
 typedef hk_result_t (*hk_app_start_fn)(const hk_app_context_t *ctx);
 typedef hk_result_t (*hk_app_event_fn)(
@@ -97,7 +98,7 @@ typedef hk_result_t (*hk_app_event_fn)(
     const hk_app_event_t *event);
 typedef hk_result_t (*hk_app_render_fn)(
     const hk_app_context_t *ctx,
-    hk_app_surface_t *surface);
+    hk_app_surface_t surface);
 typedef hk_result_t (*hk_app_stop_fn)(const hk_app_context_t *ctx);
 
 typedef struct hk_app_v2_entry
@@ -124,35 +125,35 @@ hk_result_t hk_app_context_cancel_wakeup_token(
     hk_app_wakeup_token_t token);
 
 hk_result_t hk_app_surface_get_info(
-    const hk_app_surface_t *surface,
+    hk_app_surface_t surface,
     hk_display_info_t *info);
 hk_result_t hk_app_surface_invalidate(
-    hk_app_surface_t *surface,
+    hk_app_surface_t surface,
     const hk_display_rect_t *region);
 hk_result_t hk_app_surface_clear(
-    hk_app_surface_t *surface,
+    hk_app_surface_t surface,
     uint16_t rgb565);
 hk_result_t hk_app_surface_fill_rect(
-    hk_app_surface_t *surface,
+    hk_app_surface_t surface,
     const hk_display_rect_t *rect,
     uint16_t rgb565);
 hk_result_t hk_app_surface_stroke_rect(
-    hk_app_surface_t *surface,
+    hk_app_surface_t surface,
     const hk_display_rect_t *rect,
     uint16_t rgb565);
 hk_result_t hk_app_surface_text(
-    hk_app_surface_t *surface,
+    hk_app_surface_t surface,
     const hk_display_rect_t *bounds,
     const char *utf8,
     uint32_t size_bytes,
     uint16_t rgb565);
 hk_result_t hk_app_surface_blit(
-    hk_app_surface_t *surface,
+    hk_app_surface_t surface,
     const hk_display_rect_t *destination,
     const hk_buffer_view_t *pixels,
     uint32_t pixel_format);
 hk_result_t hk_app_surface_lock(
-    hk_app_surface_t *surface,
+    hk_app_surface_t surface,
     hk_display_surface_t *pixels);
 
 #ifdef __cplusplus

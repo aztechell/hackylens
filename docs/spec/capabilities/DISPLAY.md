@@ -116,6 +116,15 @@ may merge overlapping regions to remain within its advertised limit, but when
 `HK_DISPLAY_FEATURE_DIRTY_REGIONS` is present it MUST NOT silently promote an
 incremental batch to full-screen merely for implementation convenience.
 
+K210 also implements the additive overlay interface in
+`hackylens/capability/display_overlay.h`. An open overlay batch can start one
+edit, append commands or replace the batch, and then finish or roll back the
+edit. Rollback restores the prior commands, text, clip and dirty regions.
+`hk_display_overlay_present` applies the same deadline and cancellation rules
+as the ordinary present operation and leaves the batch open on success. The
+extension returns `HK_ERR_FEATURE_UNAVAILABLE` for other planes or providers
+without the overlay operations.
+
 ## Borrowed full-frame surface
 
 `surface_acquire` returns the implementation-owned, in-place mutable backing

@@ -23,9 +23,10 @@ uint64_t hal_time_us(void)
     return g_fake_now;
 }
 
-void usleep(uint64_t duration_us)
+uint8_t hal_time_wait_us(uint64_t duration_us)
 {
     g_last_sleep_us = duration_us;
+    return 1U;
 }
 
 #define CHECK(condition)                                                      \

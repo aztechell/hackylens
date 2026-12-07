@@ -38,7 +38,6 @@ typedef enum
 
 /* Private compatibility names retained for focused lifecycle harnesses. */
 typedef hk_app_event_t hk_app_runtime_event_t;
-typedef hk_app_surface_t hk_app_runtime_surface_t;
 typedef hk_app_wakeup_token_t hk_app_runtime_token_t;
 
 /* Prepare binds integration resources before app.start. Cleanup also runs when
@@ -132,7 +131,7 @@ hk_result_t hk_app_runtime_event(
 /* The switch owns the Display transaction and completes any requested close. */
 hk_result_t hk_app_runtime_render_callback(
     hk_app_runtime_t *runtime,
-    hk_app_surface_t *surface);
+    hk_app_runtime_surface_t *surface);
 
 hk_app_runtime_state_t hk_app_runtime_state(const hk_app_runtime_t *runtime);
 hk_app_runtime_stage_t hk_app_runtime_stage(const hk_app_runtime_t *runtime);

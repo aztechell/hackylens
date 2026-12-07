@@ -103,7 +103,7 @@ static hk_result_t simple_event(
 }
 
 static hk_result_t simple_render(
-    const hk_app_context_t *ctx, hk_app_surface_t *surface)
+    const hk_app_context_t *ctx, hk_app_surface_t surface)
 {
     (void)surface;
     if(s_simple.fail == FAIL_SLOW_RENDER)
@@ -537,8 +537,8 @@ int main(void)
     size_t index;
 
     CHECK(HK_APP_SDK_VERSION_MAJOR == 0U);
-    CHECK(HK_APP_SDK_VERSION_MINOR == 4U);
-    CHECK(HK_APP_SDK_RUNTIME_MAXIMUM_EXCLUSIVE_MINOR == 3U);
+    CHECK(HK_APP_SDK_VERSION_MINOR == 5U);
+    CHECK(HK_APP_SDK_RUNTIME_MAXIMUM_EXCLUSIVE_MINOR == 4U);
     CHECK(HK_APP_SDK_MANIFEST_SCHEMA_MAJOR == 1U);
     for(index = 0U; index < sizeof(points) / sizeof(points[0]); index++)
         CHECK(check_failure_point(points[index]) == 0);

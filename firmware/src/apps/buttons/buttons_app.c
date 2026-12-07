@@ -100,7 +100,7 @@ static hk_result_t buttons_event(
 }
 
 static hk_result_t buttons_render(
-    const hk_app_context_t *ctx, hk_app_surface_t *surface)
+    const hk_app_context_t *ctx, hk_app_surface_t surface)
 {
     buttons_state_t *state = NULL;
     hk_result_t result = buttons_state_from(ctx, &state);

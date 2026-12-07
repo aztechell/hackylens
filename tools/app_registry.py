@@ -93,6 +93,7 @@ def generated_source(
             f"    .menu_visible = {1 if app['menu']['visible'] else 0}U,",
             f"    .autostart_id = {int(app['autostart']['id'])}U,",
             f"    .autostart_eligible = {1 if app['autostart']['eligible'] else 0}U,",
+            f"    .requires_camera = {int('camera' in app['requires'])}U,",
             f"    .entry = &{app['entry']},",
             f"    .help = {_c_string(str(app['metadata']['help']))},",
             f"    .debug_help = {_c_string(str(app['metadata']['debug']))},",

@@ -41,12 +41,14 @@ struct hk_display_service
     hk_result_t (*present)(void *context, const hk_display_t *session,
                            hk_deadline_t deadline, const hk_cancel_t *cancel);
     hk_result_t (*abort)(void *context, const hk_display_t *session);
-    hk_result_t (*stage_checkpoint)(void *context, const hk_display_t *session,
-                                    uint16_t *commands, uint16_t *text_bytes);
-    hk_result_t (*stage_restore)(void *context, const hk_display_t *session,
-                                 uint16_t commands, uint16_t text_bytes);
-    hk_result_t (*stage_keep_last_clear)(void *context,
-                                         const hk_display_t *session);
+    hk_result_t (*overlay_edit_begin)(void *context, const hk_display_t *session);
+    hk_result_t (*overlay_edit_finish)(void *context, const hk_display_t *session,
+                                       uint8_t rollback);
+    hk_result_t (*overlay_replace)(void *context, const hk_display_t *session,
+                                   const uint16_t *color);
+    hk_result_t (*overlay_present)(void *context, const hk_display_t *session,
+                                   hk_deadline_t deadline, const hk_cancel_t *cancel,
+                                   uint8_t *has_commands);
     uint32_t reserved;
 };
 

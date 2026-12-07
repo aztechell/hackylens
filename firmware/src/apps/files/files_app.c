@@ -58,7 +58,7 @@ static hk_result_t files_finish_work(
 }
 
 #if HK_ENABLE_AUDIO_FEATURE
-static hk_result_t files_render(const hk_app_context_t *ctx, hk_app_surface_t *surface)
+static hk_result_t files_render(const hk_app_context_t *ctx, hk_app_surface_t surface)
 {
     if(files_mode() != FILES_MODE_AUDIO)
         return HK_OK;

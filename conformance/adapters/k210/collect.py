@@ -189,6 +189,7 @@ def collect(destination: Path, *, time_only: bool = False,
                 "conformance/adapters/k210/shared_script_trace.c",
                 "tests/micropython_bindings_harness.c",
                 SCRIPT_BRIDGE_SOURCE.relative_to(ROOT).as_posix(),
+                "firmware/src/services/micropython_binding_transport.c",
                 "firmware/src/core/shared_buffer.c", "firmware/src/services/vision_result_service.c",
                 "tests/hal_shared_buffer_fake.c", *lights_sources[1:],
             )
@@ -206,6 +207,7 @@ def collect(destination: Path, *, time_only: bool = False,
             inputs.update(script_inputs)
             inputs.update({name: ROOT / name for name in (
                 "firmware/src/adapters/micropython/micropython_capability_bridge.h",
+                "firmware/src/services/micropython_binding_transport.h",
                 "tests/k210_shared_script_fixture.h", "tests/micropython_binding_test_platform.h",
                 "tests/lights_normative_backend.h",
             )})

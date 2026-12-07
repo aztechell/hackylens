@@ -193,6 +193,8 @@ MICROPYTHON_FEATURE_SOURCE_MODULES = {
     Path("firmware/src/services/hmpy_session.h"),
     Path("firmware/src/services/micropython_program.c"),
     Path("firmware/src/services/micropython_program.h"),
+    Path("firmware/src/services/micropython_binding_transport.c"),
+    Path("firmware/src/services/micropython_binding_transport.h"),
     Path("firmware/src/adapters/micropython/micropython_capability_bridge.c"),
     Path("firmware/src/adapters/micropython/micropython_capability_bridge.h"),
     Path("firmware/src/adapters/micropython/micropython_camera_codes.c"),

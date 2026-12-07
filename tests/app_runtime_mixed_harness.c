@@ -39,6 +39,7 @@ typedef struct
     uint32_t stop_count;
     uint32_t tick_count;
     uint32_t render_count;
+    uint32_t checked_after_render;
     uint32_t secondary_open_count;
     uint32_t secondary_enter_count;
     uint32_t secondary_exit_count;
@@ -48,7 +49,7 @@ typedef struct
     uint32_t abort_count;
     hk_app_stop_reason_t stop_reason;
     hk_app_wakeup_token_t token;
-    hk_app_surface_t *borrowed_surface;
+    hk_app_surface_t borrowed_surface;
 } fixture_t;
 
 static fixture_t *s_fixture;
@@ -109,10 +110,13 @@ static hk_result_t app_event(
 
 static hk_result_t app_render(
     const hk_app_context_t *ctx,
-    hk_app_surface_t *surface)
+    hk_app_surface_t surface)
 {
     hk_display_info_t info = {0};
 
+    if(s_fixture->borrowed_surface &&
+       hk_app_surface_clear(s_fixture->borrowed_surface, 0U) != HK_ERR_STALE_HANDLE)
+        return HK_ERR_INTERNAL;
     s_fixture->render_count++;
     s_fixture->borrowed_surface = surface;
     if(hk_app_surface_get_info(surface, &info) != HK_OK ||
@@ -228,6 +232,12 @@ static hk_result_t fake_now(void *user, uint64_t *now_us)
 {
     fixture_t *fixture = user;
 
+    if(fixture->batch_active && fixture->checked_after_render < fixture->render_count)
+    {
+        fixture->checked_after_render = fixture->render_count;
+        if(hk_app_surface_clear(fixture->borrowed_surface, 0U) != HK_ERR_STALE_HANDLE)
+            return HK_ERR_INTERNAL;
+    }
     *now_us = fixture->now_us;
     fixture->now_us += fixture->now_step_us;
     return HK_OK;
@@ -293,7 +303,7 @@ static hk_result_t surface_blit(
 static hk_result_t render_begin(
     void *user,
     const hk_app_runtime_t *runtime,
-    hk_app_surface_t *surface)
+    hk_app_runtime_surface_t *surface)
 {
     static const hk_display_info_t info = {
         sizeof(hk_display_info_t), HK_DISPLAY_INFO_VERSION,
@@ -387,6 +397,7 @@ static int check_mixed_switch_and_events(void)
 
     CHECK(hk_app_switch_poll(&fixture.switcher, 1000U) == HK_OK);
     CHECK(fixture.render_count == 1U && fixture.present_count == 1U);
+    CHECK(fixture.checked_after_render == 1U);
     CHECK(fixture.invalidate_count == 1U && !fixture.batch_active);
     CHECK(hk_app_surface_get_info(fixture.borrowed_surface, &stale_info) ==
           HK_ERR_STALE_HANDLE);
@@ -435,6 +446,9 @@ static int check_mixed_switch_and_events(void)
     CHECK(hk_app_switch_open(&fixture.switcher, &v2, &snapshot) == HK_OK);
     CHECK(hk_app_switch_wakeup(&fixture.switcher, stale, 1300U) ==
           HK_ERR_STALE_HANDLE);
+    fixture.now_us = 1300U;
+    CHECK(hk_app_switch_poll(&fixture.switcher, 1300U) == HK_OK);
+    CHECK(fixture.render_count == 3U && fixture.checked_after_render == 3U);
     CHECK(hk_app_switch_close(
         &fixture.switcher, HK_APP_STOP_COMPLETED) == HK_OK);
     return 0;

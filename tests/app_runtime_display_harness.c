@@ -18,7 +18,7 @@ static hk_result_t display_case_event(
 }
 
 static hk_result_t display_case_render(
-    const hk_app_context_t *ctx, hk_app_surface_t *surface)
+    const hk_app_context_t *ctx, hk_app_surface_t surface)
 {
     hk_display_rect_t rect = {0U, 0U, 1U, 1U};
     hk_buffer_view_t pixels = {0};

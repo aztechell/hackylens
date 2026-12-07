@@ -12,11 +12,11 @@
 #include <hackylens/capability/time.h>
 #include <hackylens/capability/vision.h>
 
-#include "../../capabilities/display_stage_private.h"
+#include <hackylens/capability/display_overlay.h>
 #include "../../config/display_config.h"
-#include "../../core/shared_buffer.h"
 #include "../../services/audio_service.h"
 #include "../../services/external_link_service.h"
+#include "../../services/micropython_binding_transport.h"
 #include "../../services/micropython_runtime.h"
 #include "../../services/settings_lights.h"
 
@@ -53,11 +53,8 @@ static uint8_t g_camera_presented;
 #endif
 
 #if HK_ENABLE_AUDIO_FEATURE
-#define MICROPYTHON_BINDING_MAILBOX_BYTES HK_AUDIO_PCM_MAX_BYTES
 _Static_assert(HK_AUDIO_PCM_MAX_BYTES >= MICROPYTHON_BINDING_RECTS_BYTES,
                "audio mailbox must also fit display batches");
-#else
-#define MICROPYTHON_BINDING_MAILBOX_BYTES MICROPYTHON_BINDING_RECTS_BYTES
 #endif
 
 _Static_assert(sizeof(vision_result_snapshot_t) <= MICROPYTHON_BINDING_MAILBOX_BYTES,
@@ -86,24 +83,6 @@ typedef enum
     BINDING_EXTERNAL_I2C,
 } binding_external_mode_t;
 
-/* Both cores use the uncached alias. Cached globals must not share its tail. */
-typedef struct __attribute__((aligned(64)))
-{
-    volatile uint32_t run_active;
-    volatile uint32_t run_id;
-    volatile uint32_t request_ticket;
-    volatile uint32_t accepted_ticket;
-    volatile uint32_t cancel_ticket;
-    volatile uint32_t cancel_ack_ticket;
-    volatile uint32_t complete_ticket;
-    volatile uint32_t operation;
-    volatile uint32_t arguments[6];
-    volatile uint32_t input_length;
-    volatile uint32_t output_length;
-    volatile uint32_t result;
-    volatile uint8_t data[MICROPYTHON_BINDING_MAILBOX_BYTES];
-} micropython_binding_control_t;
-
 typedef struct
 {
     uint32_t ticket;
@@ -117,8 +96,6 @@ typedef struct
 {
     uint32_t ticket;
     uint32_t run_id;
-    uint16_t command_count;
-    uint16_t text_length;
     uint8_t active;
 } binding_display_transaction_t;
 
@@ -129,10 +106,6 @@ typedef struct
     uint32_t run_id;
 } binding_display_cancel_context_t;
 
-_Static_assert(sizeof(micropython_binding_control_t) % 64U == 0U,
-               "binding control must occupy complete cache lines");
-
-static micropython_binding_control_t g_control_storage;
 static uint8_t g_external_owned;
 static hk_external_link_t g_external;
 static uint32_t g_lights_owned;
@@ -151,11 +124,6 @@ static uint8_t g_display_batch_started;
 static uint32_t g_audio_ticket;
 static uint32_t g_audio_run_id;
 #endif
-
-static micropython_binding_control_t *binding_control(void)
-{
-    return (micropython_binding_control_t *)hk_shared_buffer_uncached(&g_control_storage);
-}
 
 static uint8_t binding_request_cancelled(
     const micropython_binding_control_t *control,
@@ -339,16 +307,14 @@ static hk_result_t binding_display_begin(void)
     return result;
 }
 
-static void binding_display_transaction_begin(uint32_t ticket,
-                                              uint32_t run_id)
+static hk_result_t binding_display_transaction_begin(uint32_t ticket, uint32_t run_id)
 {
-    g_display_transaction.ticket = ticket;
-    g_display_transaction.run_id = run_id;
-    g_display_transaction.active =
-        hk_display_stage_checkpoint(
-            &g_display,
-            &g_display_transaction.command_count,
-            &g_display_transaction.text_length) == HK_OK;
+    hk_result_t result = binding_display_begin();
+    if(result == HK_OK)
+        result = hk_display_overlay_edit_begin(&g_display);
+    if(result == HK_OK)
+        g_display_transaction = (binding_display_transaction_t){ticket, run_id, 1U};
+    return result;
 }
 
 static void binding_display_transaction_finish(uint32_t ticket,
@@ -359,11 +325,7 @@ static void binding_display_transaction_finish(uint32_t ticket,
        g_display_transaction.ticket != ticket ||
        g_display_transaction.run_id != run_id)
         return;
-    if(rollback)
-        (void)hk_display_stage_restore(
-            &g_display,
-            g_display_transaction.command_count,
-            g_display_transaction.text_length);
+    (void)hk_display_overlay_edit_finish(&g_display, rollback);
     g_display_transaction.active = 0U;
 }
 
@@ -416,7 +378,7 @@ static void binding_complete_request(
         control->output_length = 0U;
         control->cancel_ack_ticket = ticket;
     }
-    __sync_synchronize();
+    micropython_binding_transport_fence();
     control->complete_ticket = ticket;
 }
 
@@ -452,10 +414,10 @@ static void binding_cancel_and_wait(
      * Core-0 operations are bounded or incremental, so this wait cannot pin
      * the system tick behind a blocking peripheral call. */
     control->cancel_ticket = ticket;
-    __sync_synchronize();
+    micropython_binding_transport_fence();
     while(control->complete_ticket != ticket)
         binding_sleep_ms(1U);
-    __sync_synchronize();
+    micropython_binding_transport_fence();
 }
 
 static micropython_binding_result_t binding_external_result(hk_result_t result)
@@ -557,22 +519,9 @@ static hk_result_t binding_display_commit(micropython_binding_control_t *control
     binding_display_cancel_context_t context = {control, ticket, run_id};
     hk_cancel_t cancel = {binding_display_cancelled, &context};
     hk_deadline_t deadline = binding_display_deadline();
-    uint16_t commands;
-    uint16_t text_bytes;
     hk_result_t result = binding_display_begin();
-
     if(result == HK_OK)
-        result = hk_display_stage_checkpoint(&g_display, &commands, &text_bytes);
-    if(result == HK_OK)
-        result = hk_display_present(&g_display, deadline, &cancel);
-    if(result == HK_OK)
-    {
-        g_display_presented = commands != 0U;
-        g_display_batch_started = 0U;
-        result = binding_display_begin();
-    }
-    if(result == HK_OK)
-        result = hk_display_stage_restore(&g_display, commands, text_bytes);
+        result = hk_display_overlay_present(&g_display, deadline, &cancel, &g_display_presented);
     return result;
 }
 
@@ -1121,17 +1070,13 @@ static micropython_binding_result_t binding_execute(
         if(!g_display_owned || g_display_run_id != run_id ||
            a[0] > 0xFFFFU)
             return MICROPYTHON_BINDING_ERROR_NOT_ACTIVE;
-        result = binding_display_begin();
+        result = binding_display_transaction_begin(ticket, run_id);
         if(result != HK_OK)
             return binding_display_result(result);
-        binding_display_transaction_begin(ticket, run_id);
         /* clear() starts a fresh staged frame.  The currently presented
          * overlay remains visible until an explicit successful present(). */
-        result = hk_display_stage_restore(
-            &g_display, 0U, 0U);
-        if(result == HK_OK)
-            result = hk_display_clear(
-                &g_display, (uint16_t)a[0]);
+        uint16_t color = (uint16_t)a[0];
+        result = hk_display_overlay_replace(&g_display, &color);
         return binding_display_result(result);
     }
     case MICROPYTHON_BINDING_OP_DISPLAY_TEXT:
@@ -1145,10 +1090,9 @@ static micropython_binding_result_t binding_execute(
         if(a[0] >= HK_DISPLAY_REQUIRED_WIDTH || a[1] >= HK_DISPLAY_REQUIRED_HEIGHT ||
            a[2] > 0xFFFFU || a[3] > 0xFFFFU)
             return MICROPYTHON_BINDING_ERROR_INVALID_ARGUMENT;
-        result = binding_display_begin();
+        result = binding_display_transaction_begin(ticket, run_id);
         if(result != HK_OK)
             return binding_display_result(result);
-        binding_display_transaction_begin(ticket, run_id);
         width = (uint32_t)binding_display_glyph_count(
                     (const uint8_t *)control->data, input_length) *
                 HACKYLENS_FONT_W;
@@ -1177,10 +1121,9 @@ static micropython_binding_result_t binding_execute(
         if(a[0] >= HK_DISPLAY_REQUIRED_WIDTH || a[1] >= HK_DISPLAY_REQUIRED_HEIGHT || !a[2] || !a[3] ||
            a[2] > 0xFFFFU || a[3] > 0xFFFFU || a[4] > 0xFFFFU)
             return MICROPYTHON_BINDING_ERROR_INVALID_ARGUMENT;
-        result = binding_display_begin();
+        result = binding_display_transaction_begin(ticket, run_id);
         if(result != HK_OK)
             return binding_display_result(result);
-        binding_display_transaction_begin(ticket, run_id);
         rect = (hk_display_rect_t){
             (int32_t)a[0], (int32_t)a[1], a[2], a[3],
         };
@@ -1215,10 +1158,9 @@ static micropython_binding_result_t binding_execute(
             return MICROPYTHON_BINDING_ERROR_NOT_ACTIVE;
         if(input_length % MICROPYTHON_BINDING_RECT_BYTES != 0U)
             return MICROPYTHON_BINDING_ERROR_INVALID_ARGUMENT;
-        result = binding_display_begin();
+        result = binding_display_transaction_begin(ticket, run_id);
         if(result != HK_OK)
             return binding_display_result(result);
-        binding_display_transaction_begin(ticket, run_id);
         for(uint32_t offset = 0U; offset < input_length;
             offset += MICROPYTHON_BINDING_RECT_BYTES)
         {
@@ -1249,15 +1191,14 @@ static micropython_binding_result_t binding_execute(
         result = binding_display_begin();
         if(result != HK_OK)
             return binding_display_result(result);
-        result = hk_display_stage_restore(&g_display, 0U, 0U);
-        if(result == HK_OK)
-            result = hk_display_clear(&g_display, (uint16_t)a[0]);
+        uint16_t color = (uint16_t)a[0];
+        result = hk_display_overlay_replace(&g_display, &color);
         for(uint32_t offset = 0; result == HK_OK && offset < input_length;
             offset += MICROPYTHON_BINDING_RECT_BYTES)
             result = binding_display_record(&control->data[offset], 0U);
         if(result != HK_OK)
         {
-            (void)hk_display_stage_restore(&g_display, 0U, 0U);
+            (void)hk_display_overlay_replace(&g_display, NULL);
             return binding_display_result(result);
         }
         return binding_display_result(binding_display_commit(control, ticket, run_id));
@@ -1505,7 +1446,7 @@ static void binding_external_operation_cancel(void)
 
 void micropython_capability_bridge_prepare(uint32_t run_id)
 {
-    micropython_binding_control_t *control = binding_control();
+    micropython_binding_control_t *control = micropython_binding_transport_control();
     hk_result_t display_result = HK_ERR_STALE_HANDLE;
 
     control->run_active = 0U;
@@ -1531,13 +1472,13 @@ void micropython_capability_bridge_prepare(uint32_t run_id)
     if(display_result != HK_OK && g_display.service)
         (void)hk_display_retire(&g_display, HK_DEADLINE_IMMEDIATE);
     g_display_owned = display_result == HK_OK;
-    __sync_synchronize();
+    micropython_binding_transport_fence();
     control->run_active = 1U;
 }
 
 void micropython_capability_bridge_tick(void)
 {
-    micropython_binding_control_t *control = binding_control();
+    micropython_binding_control_t *control = micropython_binding_transport_control();
     uint32_t ticket;
     uint32_t run_id;
     micropython_binding_result_t result;
@@ -1563,7 +1504,7 @@ void micropython_capability_bridge_tick(void)
     ticket = control->request_ticket;
     if(ticket == control->complete_ticket)
         return;
-    __sync_synchronize();
+    micropython_binding_transport_fence();
     run_id = control->run_id;
     if(binding_request_cancelled(control, ticket, run_id))
     {
@@ -1577,7 +1518,7 @@ void micropython_capability_bridge_tick(void)
     uint64_t pressure_dispatch_start = pressure ? binding_now_us() : 0U;
 #endif
     control->accepted_ticket = ticket;
-    __sync_synchronize();
+    micropython_binding_transport_fence();
     if(control->input_length > binding_input_limit(control->operation))
     {
         binding_complete_request(control, ticket,
@@ -1623,7 +1564,7 @@ void micropython_capability_bridge_tick(void)
 
 hk_result_t micropython_capability_bridge_cleanup(void)
 {
-    micropython_binding_control_t *control = binding_control();
+    micropython_binding_control_t *control = micropython_binding_transport_control();
 
     hk_deadline_t deadline = {UINT64_MAX};
     hk_result_t first = binding_deadline_after(MICROPYTHON_BINDING_RPC_TIMEOUT_US, &deadline);
@@ -1631,7 +1572,7 @@ hk_result_t micropython_capability_bridge_cleanup(void)
     if(first != HK_OK)
         deadline.at_us = UINT64_MAX;
     control->run_active = 0U;
-    __sync_synchronize();
+    micropython_binding_transport_fence();
     micropython_capability_bridge_release_storage();
     micropython_capability_bridge_release_camera();
     micropython_capability_bridge_release_kibble();
@@ -1680,7 +1621,7 @@ micropython_binding_result_t micropython_binding_call(
     const uint8_t *input, size_t input_length,
     uint8_t *output, size_t output_capacity, size_t *output_length)
 {
-    micropython_binding_control_t *control = binding_control();
+    micropython_binding_control_t *control = micropython_binding_transport_control();
     uint32_t ticket;
     uint64_t deadline;
     micropython_binding_result_t result;
@@ -1715,7 +1656,7 @@ micropython_binding_result_t micropython_binding_call(
     control->cancel_ack_ticket = 0U;
     for(size_t i = 0U; i < input_length; i++)
         control->data[i] = input[i];
-    __sync_synchronize();
+    micropython_binding_transport_fence();
     control->request_ticket = ticket;
 
     deadline = binding_now_us() +
@@ -1737,7 +1678,7 @@ micropython_binding_result_t micropython_binding_call(
         }
         binding_sleep_ms(1U);
     }
-    __sync_synchronize();
+    micropython_binding_transport_fence();
     result = (micropython_binding_result_t)control->result;
     produced = control->output_length;
     if(produced > output_capacity)
@@ -1774,7 +1715,7 @@ const char *micropython_binding_result_name(
 #if defined(MICROPYTHON_BINDING_TESTING)
 uint8_t micropython_capability_bridge_test_cancel_acknowledged(void)
 {
-    micropython_binding_control_t *control = binding_control();
+    micropython_binding_control_t *control = micropython_binding_transport_control();
     uint32_t ticket = control->cancel_ticket;
 
     return ticket != 0U && control->cancel_ack_ticket == ticket &&
@@ -1784,7 +1725,7 @@ uint8_t micropython_capability_bridge_test_cancel_acknowledged(void)
 
 uint8_t micropython_capability_bridge_test_request_pending(void)
 {
-    micropython_binding_control_t *control = binding_control();
+    micropython_binding_control_t *control = micropython_binding_transport_control();
 
     return control->request_ticket != control->complete_ticket &&
            g_external_operation.active;

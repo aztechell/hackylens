@@ -216,7 +216,7 @@ static hk_result_t sky_event(const hk_app_context_t *ctx, const hk_app_event_t *
     return HK_OK;
 }
 
-static hk_result_t sky_render(const hk_app_context_t *ctx, hk_app_surface_t *surface)
+static hk_result_t sky_render(const hk_app_context_t *ctx, hk_app_surface_t surface)
 {
     const sky_app_t *app = app_state(ctx);
     sky_rect_t rects[SKY_MAX_RECTS];

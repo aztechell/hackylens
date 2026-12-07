@@ -106,7 +106,7 @@ static void terminal_write_pixel(
 }
 
 hk_result_t terminal_view_render(
-    hk_app_surface_t *surface, terminal_font_size_t font_size)
+    hk_app_surface_t surface, terminal_font_size_t font_size)
 {
     hk_display_surface_t pixels;
     terminal_geometry_t geometry = terminal_view_geometry(font_size);

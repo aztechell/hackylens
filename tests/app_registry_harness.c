@@ -121,7 +121,7 @@ static hk_result_t dummy_buttons_event(
     return HK_OK;
 }
 static hk_result_t dummy_buttons_render(
-    const hk_app_context_t *ctx, hk_app_surface_t *surface)
+    const hk_app_context_t *ctx, hk_app_surface_t surface)
 {
     (void)ctx;
     (void)surface;
@@ -182,7 +182,7 @@ static hk_result_t dummy_files_event(
     return HK_OK;
 }
 static hk_result_t dummy_files_render(
-    const hk_app_context_t *ctx, hk_app_surface_t *surface)
+    const hk_app_context_t *ctx, hk_app_surface_t surface)
 {
     (void)ctx;
     (void)surface;
@@ -227,7 +227,7 @@ static hk_result_t dummy_pong_event(
     return HK_OK;
 }
 static hk_result_t dummy_pong_render(
-    const hk_app_context_t *ctx, hk_app_surface_t *surface)
+    const hk_app_context_t *ctx, hk_app_surface_t surface)
 {
     (void)ctx;
     (void)surface;
@@ -269,7 +269,7 @@ static hk_result_t dummy_qr_camera_event(
     return HK_OK;
 }
 static hk_result_t dummy_qr_camera_render(
-    const hk_app_context_t *ctx, hk_app_surface_t *surface)
+    const hk_app_context_t *ctx, hk_app_surface_t surface)
 {
     (void)ctx;
     (void)surface;
@@ -302,7 +302,7 @@ static hk_result_t dummy_settings_event(
     return HK_OK;
 }
 static hk_result_t dummy_settings_render(
-    const hk_app_context_t *ctx, hk_app_surface_t *surface)
+    const hk_app_context_t *ctx, hk_app_surface_t surface)
 {
     (void)ctx;
     (void)surface;
@@ -335,7 +335,7 @@ static hk_result_t dummy_sleep_event(
     return HK_OK;
 }
 static hk_result_t dummy_sleep_render(
-    const hk_app_context_t *ctx, hk_app_surface_t *surface)
+    const hk_app_context_t *ctx, hk_app_surface_t surface)
 {
     (void)ctx;
     (void)surface;
@@ -376,7 +376,7 @@ static hk_result_t dummy_terminal_event(
     return HK_OK;
 }
 static hk_result_t dummy_terminal_render(
-    const hk_app_context_t *ctx, hk_app_surface_t *surface)
+    const hk_app_context_t *ctx, hk_app_surface_t surface)
 {
     (void)ctx;
     (void)surface;

@@ -148,7 +148,7 @@ static hk_result_t dummy_event(
     return HK_OK;
 }
 static hk_result_t dummy_render(
-    const hk_app_context_t *ctx, hk_app_surface_t *surface)
+    const hk_app_context_t *ctx, hk_app_surface_t surface)
 {
     (void)ctx;
     (void)surface;

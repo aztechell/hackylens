@@ -99,6 +99,18 @@ class TimeCapabilityTests(unittest.TestCase):
             result,
         )
 
+    def test_k210_hal_converts_after_old_rollover_and_bounds_clock_stall(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="hackylens-k210-hal-time-") as temp:
+            executable = Path(temp) / ("hal_time.exe" if os.name == "nt" else "hal_time")
+            subprocess.run([
+                self.compiler(), "-std=c11", "-O1", "-Wall", "-Wextra", "-Werror",
+                "-Itests/k210_time_adapter_stubs",
+                "tests/k210_hal_time_harness.c",
+                "platforms/k210/hal/hal_time.c",
+                "-o", str(executable),
+            ], check=True, cwd=ROOT)
+            subprocess.run([str(executable)], check=True, cwd=ROOT, timeout=5)
+
     def test_k210_any_core_clock_read_is_inside_provider_lock(self) -> None:
         compiler = self.compiler()
         with tempfile.TemporaryDirectory(prefix="hackylens-k210-time-") as temp:

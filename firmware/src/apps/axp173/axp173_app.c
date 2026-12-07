@@ -334,7 +334,7 @@ static void draw_raw(hk_app_panel_t *panel, const axp173_app_state_t *state)
     }
 }
 
-static hk_result_t render(const hk_app_context_t *context, hk_app_surface_t *surface)
+static hk_result_t render(const hk_app_context_t *context, hk_app_surface_t surface)
 {
     axp173_app_state_t *state = app_state(context);
     if(!state)

@@ -125,14 +125,31 @@ void audio_player_toggle(hk_audio_owner_t owner)
     s_player.status = "BUFFERING";
 }
 
-void audio_player_close(hk_audio_owner_t owner)
+static hk_result_t player_close(hk_audio_owner_t owner, const hk_deadline_t *deadline)
 {
+    hk_result_t result = HK_OK;
     if(s_player.owner != owner)
-        return;
+        return result;
     if(s_player.playing)
-        audio_stream_cancel(owner);
+    {
+        if(deadline)
+            result = audio_stream_cancel_until(owner, *deadline);
+        else
+            audio_stream_cancel(owner);
+    }
     s_player.playing = 0U;
     s_player.owner = 0U;
+    return result;
+}
+
+void audio_player_close(hk_audio_owner_t owner)
+{
+    (void)player_close(owner, NULL);
+}
+
+hk_result_t audio_player_close_until(hk_audio_owner_t owner, hk_deadline_t deadline)
+{
+    return player_close(owner, &deadline);
 }
 
 audio_player_view_t audio_player_view(hk_audio_owner_t owner)

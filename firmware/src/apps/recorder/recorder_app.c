@@ -93,7 +93,7 @@ static void draw_recordings(const hk_app_context_t *ctx, hk_app_panel_t *panel,
     }
 }
 
-static hk_result_t recorder_render(const hk_app_context_t *ctx, hk_app_surface_t *surface)
+static hk_result_t recorder_render(const hk_app_context_t *ctx, hk_app_surface_t surface)
 {
     static const char *const choices[] = {"RECORD", "RECORDINGS", "VOLUME"};
     recorder_t *state = recorder_state(ctx);

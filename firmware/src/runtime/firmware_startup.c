@@ -15,9 +15,9 @@
 #include "../core/hk_screen.h"
 #include "../services/settings_lights.h"
 #include "../services/debug_console_service.h"
-#if HK_ENABLE_APP_MICROPYTHON
-#include "../adapters/micropython/micropython_capability_bridge.h"
 #if HK_ENABLE_CAMERA_FEATURE
+#include "../services/camera_session.h"
+#if HK_ENABLE_APP_MICROPYTHON
 #include "../services/hmpy_session.h"
 #endif
 #endif
@@ -61,15 +61,12 @@ static uint8_t firmware_app_enter(
     /* Display BASE is exclusive. Menu UI holds it; v2 apps must take it. */
     if(app != NULL)
     {
-#if HK_ENABLE_APP_MICROPYTHON
-        micropython_capability_bridge_release_storage();
-#if HK_ENABLE_APP_KIBBLE_LM
-        micropython_capability_bridge_release_kibble();
-#endif
-#endif
-#if HK_ENABLE_CAMERA_FEATURE && HK_ENABLE_APP_MICROPYTHON
-        hmpy_session_stop_camera();
-        micropython_capability_bridge_release_camera();
+#if HK_ENABLE_CAMERA_FEATURE
+        if(app->requires_camera && !camera_service_native_entry_available())
+        {
+            printf("[APP] open %s failed result=%d\r\n", app->title, (int)HK_ERR_BUSY);
+            return 0U;
+        }
 #endif
         result = hk_ui_display_release();
         if(result != HK_OK)
@@ -77,6 +74,10 @@ static uint8_t firmware_app_enter(
             printf("[DISPLAY] release failed result=%d\r\n", (int)result);
             return 0U;
         }
+#if HK_ENABLE_CAMERA_FEATURE && HK_ENABLE_APP_MICROPYTHON
+        if(app->requires_camera)
+            hmpy_session_stop_camera();
+#endif
     }
     result = app_runtime_integration_open(app, input);
     if(result != HK_OK)

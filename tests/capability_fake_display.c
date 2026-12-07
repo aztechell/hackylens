@@ -1009,44 +1009,6 @@ static void fake_retire(void *context, const hk_display_t *handle)
     fake_plane_t *plane = &s_display.planes[plane_index(handle->plane)];
     if(plane->session == handle) retire_plane(plane);
 }
-static hk_result_t fake_checkpoint(void *context, const hk_display_t *handle,
-                                 uint16_t *commands, uint16_t *text_bytes)
-{
-    (void)context;
-    fake_plane_t *plane;
-    hk_result_t result = validate_handle(handle, &plane);
-    if(result != HK_OK) return result;
-    if(plane->stage != FAKE_STAGE_BATCH) return HK_ERR_INVALID_STATE;
-    *commands = plane->command_count; *text_bytes = plane->text_bytes;
-    return HK_OK;
-}
-static hk_result_t fake_restore(void *context, const hk_display_t *handle,
-                              uint16_t commands, uint16_t text_bytes)
-{
-    (void)context;
-    fake_plane_t *plane;
-    hk_result_t result = validate_handle(handle, &plane);
-    if(result != HK_OK) return result;
-    if(plane->stage != FAKE_STAGE_BATCH) return HK_ERR_INVALID_STATE;
-    if(commands > plane->command_count || text_bytes > plane->text_bytes)
-        return HK_ERR_INVALID_ARGUMENT;
-    plane->command_count = commands; plane->text_bytes = text_bytes;
-    plane->dirty_count = 0U; plane->borrowed_views = 0U;
-    for(uint16_t i=0; i<commands; ++i) {
-        hk_display_rect_t next[HK_FAKE_DISPLAY_MAX_DIRTY_RECTS];
-        uint16_t count;
-        result = dirty_preview(plane, &plane->commands[i].rect, next, &count);
-        if(result != HK_OK) return result;
-        memcpy(plane->dirty, next, sizeof(next)); plane->dirty_count = count;
-        if(plane->commands[i].borrowed_data) plane->borrowed_views++;
-    }
-    return HK_OK;
-}
-static hk_result_t fake_keep_last_clear(void *context, const hk_display_t *handle)
-{
-    (void)context; (void)handle;
-    return HK_ERR_INVALID_STATE;
-}
 const hk_display_service_t hk_display_binding = {
     .state=&s_claims, .context=&s_display,
     .open_plane=fake_open, .close_plane=fake_close, .retire_plane=fake_retire,
@@ -1054,6 +1016,4 @@ const hk_display_service_t hk_display_binding = {
     .clear=fake_clear, .fill_rect=fake_fill_rect, .stroke_rect=fake_stroke_rect,
     .text=fake_text, .blit=fake_blit, .mark_dirty=fake_mark_dirty,
     .surface_acquire=fake_surface_acquire, .present=fake_present, .abort=fake_abort,
-    .stage_checkpoint=fake_checkpoint, .stage_restore=fake_restore,
-    .stage_keep_last_clear=fake_keep_last_clear,
 };

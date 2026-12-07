@@ -132,7 +132,7 @@ static void draw_scan(hk_app_panel_t *panel, const settings_scan_t *scan)
     hk_app_panel_status(panel, 212U, operation->result == HK_PENDING ? "BACK CANCEL" : hint);
 }
 
-hk_result_t settings_view_render(hk_app_surface_t *surface, const settings_state_t *state)
+hk_result_t settings_view_render(hk_app_surface_t surface, const settings_state_t *state)
 {
     if(!surface || !state || !state->menu.definition)
         return HK_ERR_INVALID_ARGUMENT;

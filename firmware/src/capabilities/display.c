@@ -2,7 +2,7 @@
 #include <limits.h>
 #include <stddef.h>
 #include "display_provider.h"
-#include "display_stage_private.h"
+#include <hackylens/capability/display_overlay.h>
 
 #if defined(HK_SKY_GLIDE_BENCH) || defined(HK_UART_LOGGER_BENCH)
 #include <hackylens/capability/time.h>
@@ -139,8 +139,7 @@ hk_result_t hk_display_open(
        !service->set_clip || !service->clear || !service->fill_rect ||
        !service->stroke_rect || !service->text || !service->blit ||
        !service->mark_dirty || !service->surface_acquire || !service->present ||
-       !service->abort || !service->stage_checkpoint || !service->stage_restore ||
-       !service->stage_keep_last_clear || service->reserved)
+       !service->abort || service->reserved)
         return HK_ERR_INTERNAL;
     if(service->state->claimants[0] == handle ||
        service->state->claimants[1] == handle ||
@@ -357,40 +356,55 @@ hk_result_t hk_display_present(
     return quarantine_internal(handle, result);
 }
 
-hk_result_t hk_display_stage_checkpoint(
-    const hk_display_t *handle,
-    uint16_t *commands, uint16_t *text_bytes)
+static hk_result_t overlay_provider_for(const hk_display_t *handle,
+                                        const hk_display_service_t **provider)
+{
+    hk_result_t result = display_provider_for(handle, provider);
+    if(result != HK_OK)
+        return result;
+    if(handle->plane != HK_DISPLAY_PLANE_OVERLAY || !(*provider)->overlay_edit_begin ||
+       !(*provider)->overlay_edit_finish || !(*provider)->overlay_replace ||
+       !(*provider)->overlay_present)
+        return HK_ERR_FEATURE_UNAVAILABLE;
+    return HK_OK;
+}
+
+hk_result_t hk_display_overlay_edit_begin(const hk_display_t *handle)
 {
     const hk_display_service_t *provider;
-    hk_result_t result;
-    if(!commands || !text_bytes)
+    hk_result_t result = overlay_provider_for(handle, &provider);
+    if(result == HK_OK)
+        result = provider->overlay_edit_begin(provider->context, handle);
+    return quarantine_internal(handle, result);
+}
+
+hk_result_t hk_display_overlay_edit_finish(const hk_display_t *handle, uint8_t rollback)
+{
+    const hk_display_service_t *provider;
+    hk_result_t result = overlay_provider_for(handle, &provider);
+    if(result == HK_OK)
+        result = provider->overlay_edit_finish(provider->context, handle, rollback);
+    return quarantine_internal(handle, result);
+}
+
+hk_result_t hk_display_overlay_replace(const hk_display_t *handle, const uint16_t *color)
+{
+    const hk_display_service_t *provider;
+    hk_result_t result = overlay_provider_for(handle, &provider);
+    if(result == HK_OK)
+        result = provider->overlay_replace(provider->context, handle, color);
+    return quarantine_internal(handle, result);
+}
+
+hk_result_t hk_display_overlay_present(
+    const hk_display_t *handle, hk_deadline_t deadline, const hk_cancel_t *cancel,
+    uint8_t *has_commands)
+{
+    if(!has_commands)
         return HK_ERR_INVALID_ARGUMENT;
-    result = display_provider_for(handle, &provider);
-    if(result == HK_OK)
-        result = provider->stage_checkpoint(
-            provider->context, handle, commands, text_bytes);
-    return quarantine_internal(handle, result);
-}
-
-hk_result_t hk_display_stage_restore(
-    const hk_display_t *handle,
-    uint16_t commands, uint16_t text_bytes)
-{
     const hk_display_service_t *provider;
-    hk_result_t result = display_provider_for(handle, &provider);
+    hk_result_t result = overlay_provider_for(handle, &provider);
     if(result == HK_OK)
-        result = provider->stage_restore(
-            provider->context, handle, commands, text_bytes);
-    return quarantine_internal(handle, result);
-}
-
-hk_result_t hk_display_stage_keep_last_clear(
-    const hk_display_t *handle)
-{
-    const hk_display_service_t *provider;
-    hk_result_t result = display_provider_for(handle, &provider);
-    if(result == HK_OK)
-        result = provider->stage_keep_last_clear(
-            provider->context, handle);
+        result = provider->overlay_present(provider->context, handle, deadline, cancel, has_commands);
     return quarantine_internal(handle, result);
 }

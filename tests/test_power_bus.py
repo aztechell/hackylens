@@ -20,7 +20,7 @@ class PowerBusTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="power-bus-") as directory:
             temp = Path(directory)
             write_board_config(load_board("sipeed-maix-cube"), temp / "board_config.h")
-            includes = [temp, ROOT / "platforms/k210/hal",
+            includes = [temp, ROOT / "platforms/k210/hal", ROOT / "firmware/include",
                         ROOT / "_deps/kendryte-standalone-sdk/lib/drivers/include",
                         ROOT / "_deps/kendryte-standalone-sdk/lib/bsp/include"]
             executable = temp / ("power.exe" if os.name == "nt" else "power")

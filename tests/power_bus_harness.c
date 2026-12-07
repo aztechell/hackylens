@@ -71,7 +71,8 @@ static unsigned long save_irq(void)
 #define POWER_IRQ_RESTORE(state) do { if((state) & 8UL) irq_state |= 8UL; } while(0)
 int sysctl_clock_enable(sysctl_clock_t clock)
 { assert(clock == SYSCTL_CLOCK_I2C1); clock_enabled = 1U; return 0; }
-uint64_t hal_time_us(void) { return ++now; }
+static unsigned clock_frozen;
+uint64_t hal_time_us(void) { return clock_frozen ? now : ++now; }
 int fpioa_get_io(int pin, fpioa_io_config_t *cfg)
 {
     assert(pin >= 0 && pin < FPIOA_NUM_IO);
@@ -153,6 +154,7 @@ static void reset(void)
     memset(&mmio, 0, sizeof(mmio));
     noack = no_rx = stuck_idle = stuck_rx = stuck_disable = stuck_enable = 0U;
     inits = commands = queued = 0U; now = 0U;
+    clock_frozen = 0U;
     clock_enabled = 0U;
     s_bus_ready = 0U;
     memset(&s_diagnostic, 0, sizeof(s_diagnostic));
@@ -210,6 +212,23 @@ int main(void)
     assert(s_diagnostic.tar == 0x10U && !s_bus_ready);
     noack = 0U;
     assert(hal_power_read_register(0U, &out) && mmio.tar == 0x34U && inits == 2U);
+
+    reset();
+    hal_power_bus_init();
+    unsigned before_timed_write = commands;
+    assert(hal_onboard_i2c_write_until(0x10U, 0x36U, 0x20U,
+               (hk_deadline_t){now}) == HK_ERR_DEADLINE_EXCEEDED);
+    assert(commands == before_timed_write);
+    assert(hal_onboard_i2c_write_until(0x10U, 0x36U, 0x20U,
+               (hk_deadline_t){now + 100U}) == HK_OK);
+    stuck_idle = 1U;
+    clock_frozen = 1U;
+    assert(hal_onboard_i2c_write_until(0x10U, 0x1eU, 0x20U,
+               (hk_deadline_t){now + 100U}) == HK_ERR_IO);
+    assert(inits == 1U && !s_bus_ready && !mmio.enable);
+    assert(hal_onboard_i2c_write_until(0x10U, 0x1eU, 0x20U,
+               (hk_deadline_t){now + 100U}) == HK_ERR_IO);
+    assert(inits == 1U);
 
     reset(); no_rx = 1U; out = 0xA5U;
     assert(!hal_power_read_register(0x46U, &out) && out == 0xA5U && now < 30000U);

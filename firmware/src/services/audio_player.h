@@ -9,6 +9,7 @@
 const char *audio_player_open(hk_audio_owner_t owner, const fat_file_entry_t *entry);
 void audio_player_toggle(hk_audio_owner_t owner);
 void audio_player_close(hk_audio_owner_t owner);
+hk_result_t audio_player_close_until(hk_audio_owner_t owner, hk_deadline_t deadline);
 audio_player_view_t audio_player_view(hk_audio_owner_t owner);
 void audio_player_tick(void);
 uint8_t audio_player_active(void);

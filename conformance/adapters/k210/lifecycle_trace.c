@@ -44,7 +44,7 @@ static int close_on_back;
 static int probe_close_phases;
 static int fail_after_close_request;
 static const char *pending_phase;
-static hk_app_surface_t *returned_surface;
+static hk_app_surface_t returned_surface;
 static uint64_t render_work_us;
 static int close_on_render;
 static int fail_clock_after_render;
@@ -296,7 +296,7 @@ static hk_result_t event(const hk_app_context_t *context, const hk_app_event_t *
     return fail_event && input->kind == HK_APP_EVENT_MEDIA ? HK_ERR_IO : HK_OK;
 }
 
-static hk_result_t render(const hk_app_context_t *context, hk_app_surface_t *surface)
+static hk_result_t render(const hk_app_context_t *context, hk_app_surface_t surface)
 {
     const char *app;
     uint32_t identity;

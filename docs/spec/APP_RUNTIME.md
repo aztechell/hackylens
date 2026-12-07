@@ -1,7 +1,7 @@
 ---
 contract-id: hackylens.app-runtime
 owner: firmware-runtime
-version: 0.2.0
+version: 0.3.0
 stability: experimental
 compatibility-app-manifest: >=0.1.0,<0.3.0
 compatibility-capability-api: >=0.1.0,<0.2.0
@@ -36,7 +36,7 @@ affected resource. No generic broker owner or grant cleanup remains.
 ## Purpose and scope
 
 This contract defines the lifecycle, ownership, failure unwind, and stale-work
-rules for statically linked native feature apps. Version `0.2.0` supports one
+rules for statically linked native feature apps. Version `0.3.0` supports one
 foreground lifecycle-v2 app at a time. Dispatch is synchronous, bounded, and
 allocation-free.
 
@@ -181,11 +181,12 @@ an LCD plane, obtain a framebuffer owner, or call a driver through this API.
 
 For a render pass the runtime borrows its stable public Display session,
 opens one bounded provider transaction, applies the pending invalidations, and
-passes an opaque `hk_app_surface_t` to `render`. Command-batch drawing
+passes a pass-specific `hk_app_surface_t` token by value to `render`. Command-batch drawing
 (clear/rectangle/text/blit) and `hk_app_surface_lock` of the existing BASE
 backing store are mutually exclusive for that pass; lock does not allocate a
-second framebuffer. The surface is valid only during that render callback and
-is invalidated before any later app work. Runtime alone presents or aborts the
+second framebuffer. The token is revoked at callback return before the runtime
+reads the finish clock. Later render passes receive different tokens even when
+their transaction state uses the same storage. Runtime alone presents or aborts the
 transaction with one absolute deadline derived
 from `limits.render_budget_us`; measured callback time uses the same monotonic
 Time provider. The runtime checks a successful render against its budget
@@ -403,7 +404,7 @@ dispatch overhead separately from callback body and provider I/O.
 
 ## Compatibility
 
-App Runtime `0.2.x` accepts native App Manifest `0.1.x` and `0.2.x` with schema major `1`
+App Runtime `0.3.x` accepts native App Manifest `0.1.x` and `0.2.x` with schema major `1`
 and Capability API `0.1.x`. Experimental Feature App SDK consumers request
 runtime `[0.2.0, 0.3.0)`. Because the contract is experimental, a future `0.3.0`
 line may be breaking. Firmware, HMPY, Board Port, and

@@ -259,10 +259,11 @@ static void hmpy_emit_file_changed(uint8_t operation, const char *name)
 static void hmpy_emit_dropped(uint8_t stream, uint32_t run_id,
                               uint32_t count)
 {
-    g_payload[0] = stream;
-    hmpy_wr32(g_payload + 1U, run_id);
-    hmpy_wr32(g_payload + 5U, count);
-    (void)hmpy_send(HMPY_MSG_DROPPED, 0U, 0U, g_payload, 9U);
+    uint8_t notification[9];
+    notification[0] = stream;
+    hmpy_wr32(notification + 1U, run_id);
+    hmpy_wr32(notification + 5U, count);
+    (void)hmpy_send(HMPY_MSG_DROPPED, 0U, 0U, notification, sizeof(notification));
 }
 
 static void hmpy_handle_hello(const hmpy_frame_t *frame)

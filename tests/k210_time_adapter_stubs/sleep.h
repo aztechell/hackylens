@@ -3,6 +3,6 @@
 
 #include <stdint.h>
 
-void usleep(uint64_t duration_us);
+void msleep(uint64_t duration_ms);
 
 #endif

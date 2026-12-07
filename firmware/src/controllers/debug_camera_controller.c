@@ -178,8 +178,13 @@ uint8_t debug_camera_controller_handle_command(const char *cmd)
         uint8_t enabled;
 
         activity_note();
-        enabled = camera_service_toggle_colorbar();
-        printf("[CAMDBG] colorbar=%u\r\n", enabled);
+        hk_result_t result = camera_service_toggle_colorbar(&enabled);
+        if(result == HK_OK)
+            printf("[CAMDBG] colorbar=%u\r\n", enabled);
+        else if(result == HK_ERR_BUSY)
+            printf("[CAMDBG] colorbar ERR BUSY\r\n");
+        else
+            printf("[CAMDBG] colorbar ERR %d\r\n", (int)result);
         return 1;
     }
     if(str_eq_ci(cmd, "HKFRAME"))

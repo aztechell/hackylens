@@ -27,7 +27,9 @@ def describe(elf: Path, nm: str) -> dict:
         if len(fields) != 4 or fields[3] not in wanted:
             continue
         _, size, kind, name = fields
-        if name == "g_control_storage" and "micropython_capability_bridge.c:" not in location:
+        if name == "g_control_storage" and not any(filename in location for filename in (
+            "micropython_binding_transport.c:", "micropython_capability_bridge.c:",
+        )):
             continue
         if name in found:
             raise ValueError(f"ambiguous symbol {name}")

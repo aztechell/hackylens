@@ -60,6 +60,7 @@ class MicroPythonBindingSafetyTests(unittest.TestCase):
                     / "micropython_capability_bridge.c"
                 ),
                 str(ROOT / "firmware" / "src" / "core" / "shared_buffer.c"),
+                str(ROOT / "firmware" / "src" / "services" / "micropython_binding_transport.c"),
                 str(ROOT / "firmware" / "src" / "services" / "vision_result_service.c"),
                 str(ROOT / "tests" / "hal_shared_buffer_fake.c"),
                 "-o",
@@ -160,7 +161,8 @@ class MicroPythonBindingSafetyTests(unittest.TestCase):
                 for symbol in symbols:
                     normalized = symbol.lstrip("_")
                     self.assertFalse(normalized.startswith(
-                        ("hal_", "hk_board", "i2c_", "i2s_", "uart_", "dmac_", "plic_")
+                        ("hal_", "hk_board", "i2c_", "i2s_", "uart_", "dmac_", "plic_",
+                         "hk_shared_buffer_", "hk_display_stage_")
                     ))
 
     def test_k210_display_adapter_composition_cancel_and_cleanup(self) -> None:

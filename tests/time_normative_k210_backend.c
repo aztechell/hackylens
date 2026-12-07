@@ -19,12 +19,14 @@ uint64_t hal_time_us(void)
     return s_now_us;
 }
 
-void usleep(uint64_t duration_us)
+uint8_t hal_time_wait_us(uint64_t duration_us)
 {
     s_sleep_calls++;
     s_slept_us += duration_us;
-    if(!s_freeze)
-        s_now_us += duration_us;
+    if(s_freeze)
+        return 0U;
+    s_now_us += duration_us;
+    return 1U;
 }
 
 const char *time_normative_backend_name(void)

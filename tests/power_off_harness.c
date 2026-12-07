@@ -15,32 +15,32 @@ uint8_t auto_sleep_take_request(void) { return 0U; }
 void sleep_controller_reset(sleep_state_t *state) { memset(state,0,sizeof(*state)); sleeps++; }
 void sleep_controller_exit(sleep_state_t *state) { (void)state; wakes++; }
 void sleep_controller_handle_input(sleep_state_t *state, const hk_input_event_t *event) { if(event->pressed) state->close_requested=1U; }
-hk_result_t sleep_view_render(hk_app_surface_t *surface) { (void)surface; return HK_OK; }
+hk_result_t sleep_view_render(hk_app_surface_t surface) { (void)surface; return HK_OK; }
 void hal_restart(void) { restarts++; }
-hk_result_t hk_app_surface_get_info(const hk_app_surface_t *s, hk_display_info_t *info) { (void)s; memset(info,0,sizeof(*info)); info->width=display_width; info->height=240; return HK_OK; }
-hk_result_t hk_app_surface_fill_rect(hk_app_surface_t *s,const hk_display_rect_t *r,uint16_t c) {
+hk_result_t hk_app_surface_get_info(hk_app_surface_t s, hk_display_info_t *info) { (void)s; memset(info,0,sizeof(*info)); info->width=display_width; info->height=240; return HK_OK; }
+hk_result_t hk_app_surface_fill_rect(hk_app_surface_t s,const hk_display_rect_t *r,uint16_t c) {
     unsigned x,y;
     (void)s;
     assert(r->x>=0 && r->y>=0 && r->x+(int)r->width<=(int)display_width && r->y+(int)r->height<=240);
     for(y=r->y;y<(unsigned)r->y+r->height;y++) for(x=r->x;x<(unsigned)r->x+r->width;x++) pixels[y][x]=c;
     return HK_OK;
 }
-hk_result_t hk_app_surface_stroke_rect(hk_app_surface_t *s,const hk_display_rect_t *r,uint16_t c) {
+hk_result_t hk_app_surface_stroke_rect(hk_app_surface_t s,const hk_display_rect_t *r,uint16_t c) {
     hk_display_rect_t edge={r->x,r->y,r->width,1};
     hk_app_surface_fill_rect(s,&edge,c); edge.y+=r->height-1; hk_app_surface_fill_rect(s,&edge,c);
     edge=(hk_display_rect_t){r->x,r->y,1,r->height}; hk_app_surface_fill_rect(s,&edge,c);
     edge.x+=r->width-1; return hk_app_surface_fill_rect(s,&edge,c);
 }
-hk_result_t hk_app_surface_lock(hk_app_surface_t *s,hk_display_surface_t *out) {
+hk_result_t hk_app_surface_lock(hk_app_surface_t s,hk_display_surface_t *out) {
     (void)s; *out=(hk_display_surface_t){.width=display_width,.height=240,.pixel_format=HK_DISPLAY_FORMAT_RGB565_BE,
         .pixels={pixels,sizeof(pixels),640,HK_BUFFER_ACCESS_WRITABLE}}; return HK_OK;
 }
-hk_result_t hk_app_surface_invalidate(hk_app_surface_t *s,const hk_display_rect_t *r) { (void)s;(void)r;return HK_OK; }
+hk_result_t hk_app_surface_invalidate(hk_app_surface_t s,const hk_display_rect_t *r) { (void)s;(void)r;return HK_OK; }
 static void preview(unsigned width) {
     unsigned x,y; char name[80]; FILE *f;
     display_width=width; memset(pixels,0,sizeof(pixels));
     assert(power_v2_entry.start(NULL)==HK_OK);
-    assert(power_v2_entry.render(NULL,(hk_app_surface_t *)1)==HK_OK);
+    assert(power_v2_entry.render(NULL,(hk_app_surface_t)1)==HK_OK);
     snprintf(name,sizeof(name),"build/power-preview-%u"
 #if !HK_BOARD_POWER_AXP173
         "-sen"
@@ -88,9 +88,9 @@ hk_result_t hk_app_context_request_close(const hk_app_context_t *ctx)
 { (void)ctx; closes++; return HK_OK; }
 hk_result_t hk_app_context_teardown_deadline(const hk_app_context_t *ctx, hk_deadline_t *deadline)
 { (void)ctx; deadline->at_us = now + 100U; return HK_OK; }
-hk_result_t hk_app_surface_clear(hk_app_surface_t *surface, uint16_t color)
+hk_result_t hk_app_surface_clear(hk_app_surface_t surface, uint16_t color)
 { (void)surface; (void)color; return HK_OK; }
-hk_result_t hk_app_surface_text(hk_app_surface_t *surface, const hk_display_rect_t *rect,
+hk_result_t hk_app_surface_text(hk_app_surface_t surface, const hk_display_rect_t *rect,
                               const char *text, uint32_t size, uint16_t color)
 {
     unsigned n,x,y;
@@ -120,7 +120,7 @@ int main(void)
     buttons=0; assert(power_v2_entry.start(NULL)==HK_OK);
     assert(hk_power_features(hk_power_service())==HK_POWER_FEATURE_RESTART);
     input(HK_INPUT_BUTTON_RIGHT,0U); ok(); assert(!off_calls && !saves);
-    assert(hk_power_request_off(hk_power_service(),(hk_deadline_t){0})==HK_ERR_CAPABILITY_ABSENT);
+    assert(hk_power_request_off(hk_power_service(),(hk_deadline_t){0})==HK_ERR_FEATURE_UNAVAILABLE);
     input(HK_INPUT_BUTTON_RIGHT,0U); ok(); assert(restarts==1 && !off_calls);
     input(HK_INPUT_BUTTON_OK,0U); assert(restarts==1); /* Held OK cannot repeat. */
     preview(240); preview(320);
@@ -155,7 +155,7 @@ int main(void)
     assert(power_v2_entry.start(NULL)==HK_OK); runtime_state=MICROPYTHON_RUNTIME_FINISHED;
     input(HK_INPUT_BUTTON_LEFT,0U); ok(); assert(restarts==1 && off_calls==2);
     input(HK_INPUT_BUTTON_OK,0U); assert(restarts==1);
-    assert(power_v2_entry.render(NULL,(hk_app_surface_t *)1)==HK_OK);
+    assert(power_v2_entry.render(NULL,(hk_app_surface_t)1)==HK_OK);
     assert(hk_power_features(hk_power_service())==(HK_POWER_FEATURE_OFF|HK_POWER_FEATURE_RESTART));
     assert(hk_power_request_off(NULL,(hk_deadline_t){0})==HK_ERR_CAPABILITY_ABSENT);
     preview(240); preview(320);

@@ -335,9 +335,9 @@ static hk_result_t poll_render(hk_app_switch_t *switcher)
     count = hk_app_runtime_invalidations(
         &switcher->runtime, &regions, &full);
     if(full)
-        result = hk_app_surface_invalidate(&switcher->surface, NULL);
+        result = hk_app_surface_private_invalidate_region(&switcher->surface, NULL);
     for(uint16_t index = 0U; result == HK_OK && index < count; index++)
-        result = hk_app_surface_invalidate(
+        result = hk_app_surface_private_invalidate_region(
             &switcher->surface, &regions[index]);
     if(result != HK_OK)
         return abort_render_and_close(switcher, HK_APP_STOP_CALLBACK_FAILED, result);

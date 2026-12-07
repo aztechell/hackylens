@@ -2,7 +2,6 @@
 #include <hackylens/capability/time.h>
 
 #include <atomic.h>
-#include <sleep.h>
 
 #include "../hal/hal_time.h"
 
@@ -32,7 +31,7 @@ static hk_result_t k210_time_now(void *context, uint64_t *value)
         return HK_ERR_INVALID_STATE;
     }
     now = hal_time_us();
-    if(state->observed && now < state->last_us)
+    if(now == UINT64_MAX || (state->observed && now < state->last_us))
     {
         state->faulted = 1U;
         spinlock_unlock(&state->lock);
@@ -50,8 +49,7 @@ static hk_result_t k210_time_sleep(void *context, uint64_t duration_us)
     (void)context;
     if(duration_us == 0U || duration_us > HK_TIME_CANCEL_PROBE_MAX_US)
         return HK_ERR_INVALID_ARGUMENT;
-    usleep(duration_us);
-    return HK_OK;
+    return hal_time_wait_us(duration_us) ? HK_OK : HK_ERR_INTERNAL;
 }
 
 static void k210_time_fault(void *context)

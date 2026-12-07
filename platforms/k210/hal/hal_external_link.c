@@ -38,6 +38,7 @@
 /* One 256-byte target write plus room to identify an overlong transaction. */
 #define HAL_EXTERNAL_I2C_DMA_WORDS 272U
 #define HAL_EXTERNAL_DMA_STOP_US 100U
+#define HAL_EXTERNAL_DMA_STOP_POLLS 4096U
 #if defined(HAL_EXTERNAL_LINK_TESTING)
 #define HAL_EXTERNAL_UART_ADAPTER (uart[UART_DEVICE_1])
 #else
@@ -46,6 +47,7 @@
 
 static const hal_external_i2c_callbacks_t *g_i2c_callbacks;
 static uint8_t g_i2c_active;
+static uint8_t g_i2c_stop_pending;
 static uint8_t g_i2c_rx_bank;
 static uint8_t g_i2c_rx_dma_failed;
 static _Alignas(64) uint32_t g_i2c_rx_words[2][HAL_EXTERNAL_I2C_DMA_WORDS];
@@ -60,6 +62,7 @@ static uint8_t g_i2c_controller_active;
 static hal_external_uart_receive_fn g_uart_receive;
 static void *g_uart_receive_context;
 static uint8_t g_uart_active;
+static uint8_t g_uart_stop_pending;
 static uint32_t g_uart_baud;
 static uint8_t g_uart_rx_bank;
 static _Alignas(64) uint32_t g_uart_rx_words[2][HAL_EXTERNAL_UART_RX_WORDS];
@@ -171,6 +174,14 @@ static uint8_t external_dma_start_rx(dmac_channel_number_t channel,
     return 1U;
 }
 
+static uint64_t dma_stop_deadline(uint64_t deadline)
+{
+    const uint64_t now = hal_time_us();
+    const uint64_t limit = now > UINT64_MAX - HAL_EXTERNAL_DMA_STOP_US ?
+        UINT64_MAX : now + HAL_EXTERNAL_DMA_STOP_US;
+    return deadline < limit ? deadline : limit;
+}
+
 static uint8_t external_dma_stop(dmac_channel_number_t channel, uint64_t deadline)
 {
     if(!dmac_is_idle(channel))
@@ -180,7 +191,8 @@ static uint8_t external_dma_stop(dmac_channel_number_t channel, uint64_t deadlin
         dmac->chen = (bit << 32U) | (bit << 40U);
         dmac_channel_disable(channel);
     }
-    while(!dmac_is_idle(channel) && hal_time_us() < deadline)
+    for(unsigned polls = 0U; polls < HAL_EXTERNAL_DMA_STOP_POLLS &&
+        !dmac_is_idle(channel) && deadline != 0U && hal_time_us() < deadline; ++polls)
         ;
     return dmac_is_idle(channel);
 }
@@ -212,8 +224,9 @@ static void i2c_target_finish_rx(volatile i2c_t *adapter)
 
     /* Short writes may be buffered in DMA even with an empty peripheral FIFO.
        Finish the DMA block at STOP before interpreting the SRAM contents. */
-    deadline = hal_time_us() + HAL_EXTERNAL_DMA_STOP_US;
-    while(adapter->rxflr && !dmac_is_idle(HAL_EXTERNAL_LINK_DMA) && hal_time_us() < deadline)
+    deadline = dma_stop_deadline(UINT64_MAX);
+    for(unsigned polls = 0U; polls < HAL_EXTERNAL_DMA_STOP_POLLS && adapter->rxflr &&
+        !dmac_is_idle(HAL_EXTERNAL_LINK_DMA) && hal_time_us() < deadline; ++polls)
         ;
     adapter->dma_cr = 0U;
     if(!external_dma_stop(HAL_EXTERNAL_LINK_DMA, deadline))
@@ -276,26 +289,39 @@ static int i2c_target_irq(void *context)
     return 0;
 }
 
-void hal_external_uart_stop(void)
+uint8_t hal_external_uart_stop(uint64_t deadline_us)
 {
-    if(!g_uart_active)
-        return;
-    (void)external_dma_stop(HAL_EXTERNAL_UART_RX_DMA, hal_time_us() + HAL_EXTERNAL_DMA_STOP_US);
-    (void)external_dma_stop(HAL_EXTERNAL_LINK_DMA, hal_time_us() + HAL_EXTERNAL_DMA_STOP_US);
+    if(!g_uart_active && !g_uart_stop_pending)
+        return 1U;
+    const uint8_t was_active = g_uart_active;
+    const uint64_t deadline = dma_stop_deadline(deadline_us);
     g_uart_active = 0U;
     g_uart_receive = NULL;
     g_uart_receive_context = NULL;
+    const uint8_t rx_idle = external_dma_stop(HAL_EXTERNAL_UART_RX_DMA, deadline);
+    const uint8_t tx_idle = external_dma_stop(HAL_EXTERNAL_LINK_DMA, deadline);
+    g_uart_stop_pending = !rx_idle || !tx_idle;
     g_uart_tx_pending = 0U;
     g_uart_tx_drained_at = 0U;
-    uart_init(UART_DEVICE_1);
+    if(was_active)
+        uart_init(UART_DEVICE_1);
+    return !g_uart_stop_pending;
 }
 
-void hal_external_uart_init(uint32_t baud,
+static uint8_t connector_idle(void)
+{
+    const uint64_t deadline = dma_stop_deadline(UINT64_MAX);
+    const uint8_t uart_idle = hal_external_uart_stop(deadline);
+    const uint8_t i2c_idle = hal_external_i2c_stop(deadline);
+    return uart_idle && i2c_idle && dmac_is_idle(HAL_EXTERNAL_UART_RX_DMA) && dmac_is_idle(HAL_EXTERNAL_LINK_DMA);
+}
+
+uint8_t hal_external_uart_init(uint32_t baud,
                             hal_external_uart_receive_fn receive,
                             void *context)
 {
-    hal_external_i2c_stop();
-    hal_external_uart_stop();
+    if(!connector_idle())
+        return 0U;
     PREPARE_EXTERNAL_UART();
     uart_init(UART_DEVICE_1);
     uart_configure(UART_DEVICE_1, baud, UART_BITWIDTH_8BIT, UART_STOP_1, UART_PARITY_NONE);
@@ -312,10 +338,16 @@ void hal_external_uart_init(uint32_t baud,
         for(size_t index = 0U; index < HAL_EXTERNAL_UART_RX_WORDS; ++index)
             words[index] = UINT32_MAX;
     }
-    (void)external_dma_start_rx(HAL_EXTERNAL_UART_RX_DMA, &HAL_EXTERNAL_UART_ADAPTER->RBR,
-        hal_shared_buffer_uncached(g_uart_rx_words[g_uart_rx_bank]), HAL_EXTERNAL_UART_RX_WORDS);
+    if(!external_dma_start_rx(HAL_EXTERNAL_UART_RX_DMA, &HAL_EXTERNAL_UART_ADAPTER->RBR,
+        hal_shared_buffer_uncached(g_uart_rx_words[g_uart_rx_bank]), HAL_EXTERNAL_UART_RX_WORDS))
+    {
+        g_uart_receive = NULL;
+        g_uart_receive_context = NULL;
+        return 0U;
+    }
     g_uart_baud = baud;
     g_uart_active = 1U;
+    return 1U;
 }
 
 uint8_t hal_external_uart_collect_rx(void)
@@ -333,7 +365,7 @@ uint8_t hal_external_uart_collect_rx(void)
        interrupt can keep the UART without a DMA consumer. */
     interrupts = UART_RX_IRQ_SAVE();
     overrun = (adapter->LSR & HAL_EXTERNAL_UART_LSR_OVERRUN) != 0U;
-    if(!external_dma_stop(HAL_EXTERNAL_UART_RX_DMA, hal_time_us() + HAL_EXTERNAL_DMA_STOP_US))
+    if(!external_dma_stop(HAL_EXTERNAL_UART_RX_DMA, dma_stop_deadline(UINT64_MAX)))
     {
         UART_RX_IRQ_RESTORE(interrupts);
         return 0U;
@@ -407,12 +439,12 @@ uint8_t hal_external_uart_tx_idle(void)
     return 1U;
 }
 
-void hal_external_i2c_init(uint8_t address, const hal_external_i2c_callbacks_t *callbacks)
+uint8_t hal_external_i2c_init(uint8_t address, const hal_external_i2c_callbacks_t *callbacks)
 {
     volatile i2c_t *adapter = i2c[I2C_DEVICE_0];
 
-    hal_external_i2c_stop();
-    hal_external_uart_stop();
+    if(!connector_idle())
+        return 0U;
     g_i2c_callbacks = callbacks;
     PREPARE_EXTERNAL_I2C();
     sysctl_clock_enable(SYSCTL_CLOCK_I2C0);
@@ -435,6 +467,11 @@ void hal_external_i2c_init(uint8_t address, const hal_external_i2c_callbacks_t *
     sysctl_dma_select((sysctl_dma_channel_t)HAL_EXTERNAL_LINK_DMA,
                      SYSCTL_DMA_SELECT_I2C0_RX_REQ);
     i2c_target_start_rx(adapter);
+    if(g_i2c_rx_dma_failed)
+    {
+        g_i2c_callbacks = NULL;
+        return 0U;
+    }
     adapter->intr_mask = I2C_INTR_MASK_RX_OVER | I2C_INTR_MASK_START_DET |
                          I2C_INTR_MASK_STOP_DET | I2C_INTR_MASK_RD_REQ;
     plic_set_priority(IRQN_I2C0_INTERRUPT, HAL_EXTERNAL_I2C_IRQ_PRIORITY);
@@ -442,16 +479,18 @@ void hal_external_i2c_init(uint8_t address, const hal_external_i2c_callbacks_t *
     plic_irq_enable(IRQN_I2C0_INTERRUPT);
     adapter->enable = I2C_ENABLE_ENABLE;
     g_i2c_active = 1U;
+    return 1U;
 }
 
-void hal_external_i2c_controller_start(
+uint8_t hal_external_i2c_controller_start(
     uint8_t address, uint32_t frequency_hz,
     const uint8_t *tx, uint32_t tx_size,
     uint8_t *rx, uint32_t rx_size)
 {
     volatile i2c_t *adapter;
 
-    hal_external_i2c_stop();
+    if(!connector_idle())
+        return 0U;
     PREPARE_EXTERNAL_I2C();
     i2c_init(I2C_DEVICE_0, address, 7U, frequency_hz);
     adapter = i2c[I2C_DEVICE_0];
@@ -481,6 +520,7 @@ void hal_external_i2c_controller_start(
                          I2C_INTR_MASK_STOP_DET;
     i2c_controller_fill_tx(adapter);
     plic_irq_enable(IRQN_I2C0_INTERRUPT);
+    return 1U;
 }
 
 uint8_t hal_external_i2c_controller_aborted(void)
@@ -532,19 +572,23 @@ void hal_external_i2c_target_unlock(uint32_t state)
         plic_irq_enable(IRQN_I2C0_INTERRUPT);
 }
 
-void hal_external_i2c_stop(void)
+uint8_t hal_external_i2c_stop(uint64_t deadline_us)
 {
     volatile i2c_t *adapter;
 
     if(!g_i2c_active)
-        return;
+    {
+        if(g_i2c_stop_pending)
+            g_i2c_stop_pending = !external_dma_stop(HAL_EXTERNAL_LINK_DMA, dma_stop_deadline(deadline_us));
+        return !g_i2c_stop_pending;
+    }
     adapter = i2c[I2C_DEVICE_0];
     adapter->intr_mask = 0U;
     adapter->dma_cr = 0U;
-    if(!g_i2c_controller_active)
-        (void)external_dma_stop(HAL_EXTERNAL_LINK_DMA, hal_time_us() + HAL_EXTERNAL_DMA_STOP_US);
-    adapter->enable = 0U;
     plic_irq_disable(IRQN_I2C0_INTERRUPT);
+    if(!g_i2c_controller_active)
+        g_i2c_stop_pending = !external_dma_stop(HAL_EXTERNAL_LINK_DMA, dma_stop_deadline(deadline_us));
+    adapter->enable = 0U;
     plic_irq_unregister(IRQN_I2C0_INTERRUPT);
     g_i2c_callbacks = NULL;
     g_i2c_controller_tx = NULL;
@@ -556,4 +600,5 @@ void hal_external_i2c_stop(void)
     g_i2c_controller_aborted = 0U;
     g_i2c_controller_active = 0U;
     g_i2c_active = 0U;
+    return !g_i2c_stop_pending;
 }

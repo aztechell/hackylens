@@ -6,6 +6,6 @@
 #include "buttons_controller.h"
 
 hk_result_t buttons_view_render(
-    hk_app_surface_t *surface, const buttons_view_state_t *state);
+    hk_app_surface_t surface, const buttons_view_state_t *state);
 
 #endif

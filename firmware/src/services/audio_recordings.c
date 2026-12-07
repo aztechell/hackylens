@@ -266,19 +266,31 @@ static void publish_recording(void)
     s_record.preparing = 0U;
 }
 
+static void discard_recording(void)
+{
+    s_record.status = "SD CARD REMOVED";
+    s_record.active = 0U;
+    s_record.preparing = 0U;
+}
+
 void audio_recording_close(uint8_t media_lost)
 {
     if(!s_record.active)
         return;
     audio_stream_cancel(HK_AUDIO_OWNER_RECORDER);
     if(media_lost || !hk_fat_mounted())
-    {
-        s_record.status = "SD CARD REMOVED";
-        s_record.active = 0U;
-        s_record.preparing = 0U;
-    }
+        discard_recording();
     else
         publish_recording();
+}
+
+hk_result_t audio_recording_discard_until(hk_deadline_t deadline)
+{
+    if(!s_record.active)
+        return HK_OK;
+    hk_result_t result = audio_stream_cancel_until(HK_AUDIO_OWNER_RECORDER, deadline);
+    discard_recording();
+    return result;
 }
 
 static uint8_t card_stalled(void)

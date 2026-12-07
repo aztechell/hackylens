@@ -145,7 +145,7 @@ static hk_result_t power_icon(hk_display_surface_t *s, unsigned i, int x, int y,
             DRAW(power_rect(s,x+(int)px,y+(int)py,1,1,color));
     return HK_OK;
 }
-static hk_result_t power_render(const hk_app_context_t *ctx, hk_app_surface_t *surface)
+static hk_result_t power_render(const hk_app_context_t *ctx, hk_app_surface_t surface)
 {
     static const char *const labels[] = {"SLEEP", "POWER OFF", "RESTART"};
     power_state_t *state;

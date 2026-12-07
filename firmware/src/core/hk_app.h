@@ -52,6 +52,7 @@ typedef struct hk_app
     uint8_t menu_visible;
     hk_autostart_id_t autostart_id;
     uint8_t autostart_eligible;
+    uint8_t requires_camera;
     const hk_app_v2_entry_t *entry;
     const char *help;
     const char *debug_help;

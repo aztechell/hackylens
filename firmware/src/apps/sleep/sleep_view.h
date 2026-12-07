@@ -3,6 +3,6 @@
 
 #include <hackylens/app.h>
 
-hk_result_t sleep_view_render(hk_app_surface_t *surface);
+hk_result_t sleep_view_render(hk_app_surface_t surface);
 
 #endif

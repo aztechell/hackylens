@@ -80,6 +80,8 @@ typedef struct
     volatile uint8_t target_preload_active;
     volatile uint8_t target_read_active;
     uint8_t active;
+    uint8_t stop_pending;
+    uint8_t uart_needs_start;
 } k210_external_state_t;
 
 static k210_external_state_t s_external;
@@ -164,37 +166,53 @@ static void uart_receive(void *context, uint8_t byte)
     state->uart_rx_write = write + 1U;
 }
 
-static void start_uart(k210_external_state_t *state)
+static hk_result_t ensure_uart_started(k210_external_state_t *state)
 {
-    hal_external_uart_init(state->uart_baud, uart_receive, state);
+    if(state->uart_needs_start)
+    {
+        if(!hal_external_uart_init(state->uart_baud, uart_receive, state))
+            return HK_ERR_IO;
+        state->uart_needs_start = 0U;
+    }
+    return HK_OK;
 }
 
-static void reset_uart(k210_external_state_t *state)
+static hk_result_t reset_uart(k210_external_state_t *state, uint64_t deadline_us)
 {
-    hal_external_uart_stop();
+    state->stop_pending = !hal_external_uart_stop(deadline_us);
+    if(state->stop_pending)
+        return HK_ERR_IO;
     clear_uart_rx(state);
-    start_uart(state);
+    state->uart_needs_start = 1U;
+    return HK_OK;
 }
 
-static void stop_mode(k210_external_state_t *state)
+static hk_result_t stop_mode(k210_external_state_t *state, uint64_t deadline_us)
 {
-    if(state->mode == HK_EXTERNAL_LINK_MODE_I2C_CONTROLLER ||
-       state->mode == HK_EXTERNAL_LINK_MODE_I2C_TARGET)
-        hal_external_i2c_stop();
-    else if(state->mode == HK_EXTERNAL_LINK_MODE_UART && state->uart_baud != 0U)
-        hal_external_uart_stop();
+    const uint8_t uart_idle = hal_external_uart_stop(deadline_us);
+    const uint8_t i2c_idle = hal_external_i2c_stop(deadline_us);
+    state->stop_pending = !uart_idle || !i2c_idle;
+    if(state->stop_pending)
+        return HK_ERR_IO;
     clear_target(state);
     clear_uart_rx(state);
     reset_operation(state);
     state->mode = HK_EXTERNAL_LINK_MODE_UNCONFIGURED;
+    return HK_OK;
 }
 
-static hk_result_t validate_state(
+static hk_result_t validate_owner(
     k210_external_state_t *state, const hk_external_link_t *session)
 {
     if(!state || !state->active || state->session != session)
         return HK_ERR_INTERNAL;
     return HK_OK;
+}
+
+static hk_result_t validate_state(k210_external_state_t *state, const hk_external_link_t *session)
+{
+    hk_result_t result = validate_owner(state, session);
+    return result == HK_OK && state->stop_pending ? HK_ERR_BUSY : result;
 }
 
 static hk_result_t validate_mode_feature(
@@ -210,7 +228,11 @@ static hk_result_t set_mode(k210_external_state_t *state, uint32_t mode)
     if(state->operation.state == K210_EXTERNAL_OP_IN_FLIGHT)
         return HK_ERR_BUSY;
     if(state->mode != HK_EXTERNAL_LINK_MODE_UNCONFIGURED)
-        stop_mode(state);
+    {
+        hk_result_t result = stop_mode(state, UINT64_MAX);
+        if(result != HK_OK)
+            return result;
+    }
     else
     {
         clear_target(state);
@@ -243,13 +265,15 @@ static hk_result_t k210_external_close(
     void *context, const hk_external_link_t *session, hk_deadline_t deadline)
 {
     k210_external_state_t *state = (k210_external_state_t *)context;
-    hk_result_t result = validate_state(state, session);
+    hk_result_t result = validate_owner(state, session);
 
     if(result != HK_OK)
         return result;
     if(deadline_expired(deadline))
         return HK_ERR_DEADLINE_EXCEEDED;
-    stop_mode(state);
+    result = stop_mode(state, deadline.at_us);
+    if(result != HK_OK)
+        return deadline_expired(deadline) ? HK_ERR_DEADLINE_EXCEEDED : result;
     state->session = NULL;
     state->mode_features = 0U;
     state->active = 0U;
@@ -311,8 +335,11 @@ static hk_result_t k210_external_configure_uart(
     if(result != HK_OK)
         return result;
     state->uart_baud = config->baud;
-    start_uart(state);
-    return HK_OK;
+    state->uart_needs_start = 1U;
+    result = ensure_uart_started(state);
+    if(result != HK_OK)
+        state->mode = HK_EXTERNAL_LINK_MODE_UNCONFIGURED;
+    return result;
 }
 
 static hk_result_t k210_external_configure_i2c_controller(
@@ -583,7 +610,11 @@ static hk_result_t k210_external_configure_i2c_target(
         return result;
     state->target_stream_response =
         (config->flags & HK_EXTERNAL_LINK_TARGET_STREAM_RESPONSE) != 0U;
-    hal_external_i2c_init((uint8_t)config->address, &s_target_callbacks);
+    if(!hal_external_i2c_init((uint8_t)config->address, &s_target_callbacks))
+    {
+        state->mode = HK_EXTERNAL_LINK_MODE_UNCONFIGURED;
+        return HK_ERR_IO;
+    }
     return HK_OK;
 }
 
@@ -669,11 +700,16 @@ static hk_result_t k210_external_uart_read(
     if(state->mode != HK_EXTERNAL_LINK_MODE_UART)
         return HK_ERR_INVALID_STATE;
     *received_bytes = 0U;
+    result = ensure_uart_started(state);
+    if(result != HK_OK)
+        return result;
     __sync_synchronize();
     if(!hal_external_uart_collect_rx() || state->uart_rx_dropped != 0U)
     {
-        reset_uart(state);
-        return HK_ERR_OVERFLOW;
+        result = reset_uart(state, UINT64_MAX);
+        if(result == HK_OK)
+            result = ensure_uart_started(state);
+        return result == HK_OK ? HK_ERR_OVERFLOW : result;
     }
     read = state->uart_rx_read;
     __sync_synchronize();
@@ -761,9 +797,13 @@ static hk_result_t latch_terminal(
     if(operation->state == K210_EXTERNAL_OP_TERMINAL)
         return operation->terminal_result;
     if(operation->kind == HK_EXTERNAL_LINK_OP_I2C_TRANSFER)
-        hal_external_i2c_stop();
+    {
+        state->stop_pending = !hal_external_i2c_stop(operation->deadline.at_us);
+        if(state->stop_pending && result == HK_OK)
+            result = HK_ERR_IO;
+    }
     else if(result != HK_OK && state->uart_baud != 0U)
-        reset_uart(state);
+        (void)reset_uart(state, operation->deadline.at_us);
     operation->state = K210_EXTERNAL_OP_TERMINAL;
     operation->terminal_result = result;
     return result;
@@ -776,10 +816,14 @@ static void poll_i2c(k210_external_state_t *state)
 
     if(!operation->controller_started)
     {
-        hal_external_i2c_controller_start(
+        if(!hal_external_i2c_controller_start(
             (uint8_t)operation->i2c_address, state->i2c_frequency_hz,
             operation->tx, operation->tx_size,
-            operation->rx, operation->rx_size);
+            operation->rx, operation->rx_size))
+        {
+            (void)latch_terminal(state, HK_ERR_IO);
+            return;
+        }
         operation->controller_started = 1U;
     }
     if(hal_external_i2c_controller_aborted())
@@ -823,7 +867,7 @@ static hk_result_t k210_external_poll(
 {
     k210_external_state_t *state = (k210_external_state_t *)context;
     k210_external_operation_t *operation;
-    hk_result_t result = validate_state(state, session);
+    hk_result_t result = validate_owner(state, session);
 
     if(result != HK_OK)
         return result;
@@ -836,12 +880,22 @@ static hk_result_t k210_external_poll(
         operation->terminal_observed = 1U;
         return operation->terminal_result;
     }
+    if(state->stop_pending)
+        return HK_ERR_BUSY;
     if(cancellation_requested(&operation->cancel))
         result = latch_terminal(state, HK_ERR_CANCELLED);
     else if(deadline_expired(operation->deadline))
         result = latch_terminal(state, HK_ERR_DEADLINE_EXCEEDED);
     else if(operation->kind == HK_EXTERNAL_LINK_OP_UART_WRITE)
     {
+        result = ensure_uart_started(state);
+        if(result != HK_OK)
+        {
+            (void)latch_terminal(state, result);
+            fill_progress(operation, progress);
+            operation->terminal_observed = 1U;
+            return result;
+        }
         uint32_t remaining = operation->tx_size - operation->tx_done;
 
         if(remaining > K210_EXTERNAL_POLL_BYTES)
@@ -875,12 +929,14 @@ static hk_result_t k210_external_cancel(
     hk_external_link_op_progress_t *progress)
 {
     k210_external_state_t *state = (k210_external_state_t *)context;
-    hk_result_t result = validate_state(state, session);
+    hk_result_t result = validate_owner(state, session);
 
     if(result != HK_OK)
         return result;
     if(!operation_valid(state, operation_token))
         return HK_ERR_STALE_HANDLE;
+    if(state->stop_pending && state->operation.state == K210_EXTERNAL_OP_IN_FLIGHT)
+        return HK_ERR_BUSY;
     if(state->operation.state == K210_EXTERNAL_OP_IN_FLIGHT)
         result = latch_terminal(state, HK_ERR_CANCELLED);
     else
@@ -1012,7 +1068,8 @@ static void k210_external_retire(void *context, const hk_external_link_t *sessio
 {
     k210_external_state_t *state = context;
     if(state->session != session) return;
-    stop_mode(state);
+    (void)stop_mode(state, 0U);
+    reset_operation(state);
     state->session = NULL;
     state->mode_features = 0U;
     state->active = 0U;

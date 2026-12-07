@@ -197,20 +197,28 @@ const char *camera_service_fail_reason(void)
     return g_camera_fail_reason ? g_camera_fail_reason : "UNKNOWN";
 }
 
-uint8_t camera_service_toggle_colorbar(void)
+hk_result_t camera_service_toggle_colorbar(uint8_t *enabled)
 {
-    g_camera_colorbar_enabled = g_camera_colorbar_enabled ? 0 : 1;
+    if(!enabled)
+        return HK_ERR_INVALID_ARGUMENT;
+    if(!camera_capture_control_available())
+        return HK_ERR_BUSY;
+    uint8_t requested = !g_camera_colorbar_enabled;
     if(g_camera_ready)
     {
         camera_capture_pause();
-        if(camera_sensor_apply_colorbar(g_camera_colorbar_enabled) != HK_OK)
+        hk_result_t result = camera_sensor_apply_colorbar(requested);
+        if(result != HK_OK)
         {
             camera_session_set_ready(0);
             camera_session_set_fail_reason("SENSOR CONFIG");
+            return result;
         }
         else if(!g_camera_frozen) camera_capture_resume_preview();
     }
-    return g_camera_colorbar_enabled;
+    g_camera_colorbar_enabled = requested;
+    *enabled = requested;
+    return HK_OK;
 }
 
 void camera_service_freeze(uint8_t frozen)

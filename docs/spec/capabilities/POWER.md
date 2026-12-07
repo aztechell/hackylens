@@ -10,7 +10,9 @@ stability: experimental
 Numeric ID `0x00010006`, canonical name `hackylens.cap.power`. The immutable
 binding is selected at build time. `hk_power_service()` returns NULL only when
 no operations are supported. `hk_power_features()` reports actual OFF and RESTART
-support; unsupported requests return `HK_ERR_CAPABILITY_ABSENT`.
+support. Requests to an absent service return `HK_ERR_CAPABILITY_ABSENT`.
+Requests for an unsupported action on an available service return
+`HK_ERR_FEATURE_UNAVAILABLE` before preparation or hardware effects.
 
 `hk_power_request_off()` and `hk_power_request_restart()` take an absolute deadline.
 Callers explicitly request each operation. `HK_PENDING` requires another call with

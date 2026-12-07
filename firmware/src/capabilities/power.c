@@ -6,7 +6,9 @@ const hk_power_t *hk_power_service(void)
 }
 hk_result_t hk_power_request_off(const hk_power_t *power, hk_deadline_t deadline)
 {
-    return power && power->request_off ? power->request_off(deadline) : HK_ERR_CAPABILITY_ABSENT;
+    if(!power)
+        return HK_ERR_CAPABILITY_ABSENT;
+    return power->request_off ? power->request_off(deadline) : HK_ERR_FEATURE_UNAVAILABLE;
 }
 
 uint32_t hk_power_features(const hk_power_t *power)
@@ -16,5 +18,7 @@ uint32_t hk_power_features(const hk_power_t *power)
 }
 hk_result_t hk_power_request_restart(const hk_power_t *power, hk_deadline_t deadline)
 {
-    return power && power->request_restart ? power->request_restart(deadline) : HK_ERR_CAPABILITY_ABSENT;
+    if(!power)
+        return HK_ERR_CAPABILITY_ABSENT;
+    return power->request_restart ? power->request_restart(deadline) : HK_ERR_FEATURE_UNAVAILABLE;
 }

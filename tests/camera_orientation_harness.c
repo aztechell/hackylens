@@ -96,8 +96,7 @@ int main(int argc, char **argv)
                 requested_size = sizes[size];
                 const uint16_t expected_width = qr ? 640 : qvga ? 320 :
                     size == 0 ? 160 : size == 1 ? 320 : 640;
-                camera_service_enter_begin(qr, 0);
-                camera_service_set_qvga_mode(qvga);
+                assert(camera_service_enter_begin(qr, qvga, 0) == HK_OK);
                 assert(camera_service_start());
                 assert(camera_service_preview_acquire(&frame));
                 assert(frame.rotate == expected_rotate);
@@ -149,7 +148,7 @@ int main(int argc, char **argv)
     assert(config_calls == 1 && capture_calls == 0 && !camera_session_ready());
     assert(strcmp(camera_service_fail_reason(), "SENSOR CONFIG") == 0);
     config_result = HK_OK;
-    camera_service_enter_begin(0, 0);
+    assert(camera_service_enter_begin(0, 0, 0) == HK_OK);
     assert(camera_service_start());
     char line[256];
     unsigned before_init = init_calls, before_capture = capture_calls, before_lights = light_restores;

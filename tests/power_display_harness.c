@@ -23,7 +23,7 @@ uint8_t auto_sleep_take_request(void) { return 0; }
 void sleep_controller_reset(sleep_state_t *s) { memset(s,0,sizeof(*s)); }
 void sleep_controller_exit(sleep_state_t *s) { (void)s; }
 void sleep_controller_handle_input(sleep_state_t *s,const hk_input_event_t *e) { (void)s;(void)e; }
-hk_result_t sleep_view_render(hk_app_surface_t *s) { return hk_app_surface_clear(s,0); }
+hk_result_t sleep_view_render(hk_app_surface_t s) { return hk_app_surface_clear(s,0); }
 const hk_power_t *hk_power_service(void) { return (const hk_power_t *)1; }
 uint32_t hk_power_features(const hk_power_t *p) { (void)p; return HK_POWER_FEATURE_RESTART | (HK_BOARD_POWER_AXP173 ? HK_POWER_FEATURE_OFF : 0U); }
 hk_result_t hk_power_request_off(const hk_power_t *p,hk_deadline_t d) { (void)p;(void)d;return action_result; }
@@ -57,11 +57,14 @@ static void input_event(uint32_t pressed,uint32_t released) {
     assert(power_v2_entry.event(NULL,&e)==HK_OK);
 }
 static void render_frame(const char *name) {
-    hk_app_surface_t surface;
+    hk_app_runtime_surface_t surface;
+    hk_app_surface_t token;
     hk_app_surface_ops_t ops={.invalidate=invalidate,.clear=clear,.fill_rect=fill,.stroke_rect=stroke,.text=text,.blit=blit,.lock=lock};
     assert(hk_display_begin_batch(&power_display)==HK_OK);queued=0;locked=0;
     assert(hk_app_surface_private_init(&surface,1,&power_info,&ops)==HK_OK);
-    assert(power_v2_entry.render(NULL,&surface)==HK_OK);
+    assert(hk_app_surface_private_activate(&surface,1,&token)==HK_OK);
+    assert(power_v2_entry.render(NULL,token)==HK_OK);
+    hk_app_surface_private_deactivate();
     assert(locked && queued==0 && surface.invalidated);
     assert(hk_display_present(&power_display,(hk_deadline_t){500000},NULL)==HK_OK);
     assert(s_begin_calls && s_end_calls==s_begin_calls);

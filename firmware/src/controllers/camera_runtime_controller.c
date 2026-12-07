@@ -167,11 +167,15 @@ void camera_runtime_enter(camera_runtime_mode_t mode, const hk_input_snapshot_t 
         (face_mode ? "FACE FAIL" : (apriltag_mode ? "TAG FAIL" :
          (object_mode ? "OBJECT FAIL" : "CAMERA FAIL")));
 
-    camera_service_set_qvga_mode(face_mode || apriltag_mode || object_mode);
+    if(camera_service_enter_begin(qr_mode, face_mode || apriltag_mode || object_mode,
+                                  (button_state & BUTTON_OK) != 0U) != HK_OK)
+    {
+        camera_status_view_draw(fail_title, "CAMERA BUSY");
+        return;
+    }
     g_paced_preview_due_us = 0U;
     hk_back_exit_set_armed(0);
     camera_light_repeat_reset();
-    camera_service_enter_begin(qr_mode, (button_state & BUTTON_OK) ? 1 : 0);
     camera_status_view_draw(init_title, "OV2640 PROBE");
     printf("[SHELL] screen %s\r\n", screen_label(hk_screen_get()));
 

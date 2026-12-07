@@ -24,11 +24,11 @@ typedef struct
 } pong_view_state_t;
 
 hk_result_t pong_view_render_initial(
-    hk_app_surface_t *surface, pong_view_state_t state);
+    hk_app_surface_t surface, pong_view_state_t state);
 hk_result_t pong_view_render_score(
-    hk_app_surface_t *surface, pong_view_state_t state);
+    hk_app_surface_t surface, pong_view_state_t state);
 hk_result_t pong_view_render_frame(
-    hk_app_surface_t *surface,
+    hk_app_surface_t surface,
     pong_view_state_t previous,
     pong_view_state_t current);
 uint8_t pong_view_collect_invalidations(

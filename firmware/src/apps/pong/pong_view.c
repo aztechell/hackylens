@@ -143,7 +143,7 @@ static hk_display_rect_t pong_to_display_rect(pong_rect_t rect)
 }
 
 static hk_result_t pong_fill_shape(
-    hk_app_surface_t *surface,
+    hk_app_surface_t surface,
     pong_rect_t shape,
     const pong_rect_t *clip,
     uint16_t color)
@@ -172,7 +172,7 @@ static pong_rect_t pong_title_rect(void)
 }
 
 static hk_result_t pong_view_draw_title(
-    hk_app_surface_t *surface, pong_view_state_t state)
+    hk_app_surface_t surface, pong_view_state_t state)
 {
     char title[24];
     pong_rect_t bar = pong_title_rect();
@@ -191,7 +191,7 @@ static hk_result_t pong_view_draw_title(
 }
 
 static hk_result_t pong_view_draw_chrome(
-    hk_app_surface_t *surface, const pong_rect_t *clip)
+    hk_app_surface_t surface, const pong_rect_t *clip)
 {
     const pong_rect_t edges[] = {
         {0, 0, PONG_DISPLAY_WIDTH, PONG_MENU_LINE},
@@ -213,7 +213,7 @@ static hk_result_t pong_view_draw_chrome(
 }
 
 static hk_result_t pong_view_draw_border(
-    hk_app_surface_t *surface, const pong_rect_t *clip)
+    hk_app_surface_t surface, const pong_rect_t *clip)
 {
     const pong_rect_t edges[] = {
         {PONG_FIELD_X, PONG_FIELD_Y, PONG_FIELD_W, PONG_MENU_LINE},
@@ -236,7 +236,7 @@ static hk_result_t pong_view_draw_border(
 }
 
 static hk_result_t pong_view_draw_midline(
-    hk_app_surface_t *surface, const pong_rect_t *clip)
+    hk_app_surface_t surface, const pong_rect_t *clip)
 {
     const pong_rect_t line = {
         (int16_t)(PONG_FIELD_X + PONG_MENU_LINE),
@@ -265,7 +265,7 @@ static pong_rect_t pong_view_trail_rect(pong_view_state_t state, uint8_t index)
 }
 
 static hk_result_t pong_view_draw_trail(
-    hk_app_surface_t *surface,
+    hk_app_surface_t surface,
     pong_view_state_t state,
     uint16_t color,
     const pong_rect_t *clip)
@@ -282,7 +282,7 @@ static hk_result_t pong_view_draw_trail(
 }
 
 static hk_result_t pong_view_draw_objects(
-    hk_app_surface_t *surface,
+    hk_app_surface_t surface,
     pong_view_state_t state,
     uint16_t paddle_color,
     uint16_t ball_color,
@@ -315,7 +315,7 @@ static pong_rect_t pong_view_flash_rect(pong_view_state_t state)
 }
 
 static hk_result_t pong_view_draw_flash(
-    hk_app_surface_t *surface,
+    hk_app_surface_t surface,
     pong_view_state_t state,
     uint16_t color,
     const pong_rect_t *clip)
@@ -333,7 +333,7 @@ static hk_result_t pong_view_draw_flash(
 }
 
 static hk_result_t pong_view_draw_dynamic(
-    hk_app_surface_t *surface,
+    hk_app_surface_t surface,
     pong_view_state_t state,
     const pong_rect_t *clip)
 {
@@ -433,7 +433,7 @@ static pong_dirty_list_t pong_view_dirty_regions(
 }
 
 static hk_result_t pong_view_restore_region(
-    hk_app_surface_t *surface,
+    hk_app_surface_t surface,
     pong_view_state_t current,
     pong_rect_t region)
 {
@@ -454,7 +454,7 @@ static hk_result_t pong_view_restore_region(
 }
 
 hk_result_t pong_view_render_initial(
-    hk_app_surface_t *surface, pong_view_state_t state)
+    hk_app_surface_t surface, pong_view_state_t state)
 {
     hk_result_t result;
 
@@ -479,7 +479,7 @@ hk_result_t pong_view_render_initial(
 }
 
 hk_result_t pong_view_render_score(
-    hk_app_surface_t *surface, pong_view_state_t state)
+    hk_app_surface_t surface, pong_view_state_t state)
 {
     if(!surface)
         return HK_ERR_INVALID_ARGUMENT;
@@ -487,7 +487,7 @@ hk_result_t pong_view_render_score(
 }
 
 hk_result_t pong_view_render_frame(
-    hk_app_surface_t *surface,
+    hk_app_surface_t surface,
     pong_view_state_t previous,
     pong_view_state_t current)
 {

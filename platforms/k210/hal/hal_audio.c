@@ -24,6 +24,7 @@
 #define AUDIO_DMA_LINKED_LIST 3U
 #define AUDIO_PLL_LOCK_US 5000U
 #define AUDIO_DMA_STOP_US 3000U
+#define AUDIO_DMA_STOP_POLL_LIMIT 32768U
 #define AUDIO_STREAM_SLOTS 8U
 #define AUDIO_IRQ (IRQN_DMA0_INTERRUPT + AUDIO_DMA)
 
@@ -141,6 +142,8 @@ static uint8_t speaker_gain(uint8_t percent)
 
 hk_result_t hal_audio_set_volume(uint8_t percent)
 {
+    if(s_audio.state == AUDIO_IDLE && !dmac_is_idle(AUDIO_DMA))
+        return HK_ERR_BUSY;
     if(s_audio.speaker_enabled &&
        (!codec_write(0x38, speaker_gain(percent)) ||
         (s_audio.state != AUDIO_SETTLING &&
@@ -228,7 +231,28 @@ static void audio_abort_dma(void)
     dmac->chen = command.data;
 }
 
-static hk_result_t audio_finish(hk_result_t result)
+static hk_result_t audio_stop_dma(hk_deadline_t deadline)
+{
+    if(dmac_is_idle(AUDIO_DMA))
+        return HK_OK;
+
+    audio_abort_dma();
+    dmac_channel_disable(AUDIO_DMA);
+    uint64_t start = hal_time_us();
+    for(uint32_t poll = 0U; poll < AUDIO_DMA_STOP_POLL_LIMIT; ++poll)
+    {
+        if(dmac_is_idle(AUDIO_DMA))
+            return HK_OK;
+        uint64_t now = hal_time_us();
+        if(now >= deadline.at_us)
+            return HK_ERR_DEADLINE_EXCEEDED;
+        if(now < start || now - start >= AUDIO_DMA_STOP_US)
+            return HK_ERR_IO;
+    }
+    return HK_ERR_IO;
+}
+
+static hk_result_t audio_finish(hk_result_t result, const hk_deadline_t *deadline)
 {
     uint8_t was_active = s_audio.state != AUDIO_IDLE;
 
@@ -240,19 +264,31 @@ static hk_result_t audio_finish(hk_result_t result)
         dmac->channel[AUDIO_DMA].intsignal_en = 0U;
         s_stream.irq_registered = 0U;
     }
-    if(was_active && !dmac_is_idle(AUDIO_DMA))
+    if(was_active)
     {
-        uint64_t deadline = hal_time_us() + AUDIO_DMA_STOP_US;
-        audio_abort_dma();
-        dmac_channel_disable(AUDIO_DMA);
         /* Leave I2S clocked until any pending DMA handshake has retired. */
-        while(!dmac_is_idle(AUDIO_DMA) && hal_time_us() < deadline)
-            ;
-        if(!dmac_is_idle(AUDIO_DMA) && result == HK_OK)
-            result = HK_ERR_IO;
+        hk_result_t stopped = audio_stop_dma(deadline ? *deadline : (hk_deadline_t){UINT64_MAX});
+        if(result == HK_OK)
+            result = stopped;
     }
-    if(s_audio.speaker_enabled && !speaker_disable() && result == HK_OK)
-        result = HK_ERR_IO;
+    if(s_audio.speaker_enabled)
+    {
+        hk_result_t stopped;
+        if(deadline)
+        {
+            hk_result_t muted = hal_onboard_i2c_write_until(CODEC_ADDRESS, 0x36U, 0x20U, *deadline);
+            stopped = hal_onboard_i2c_write_until(CODEC_ADDRESS, 0x1eU, 0x20U, *deadline);
+            s_audio.speaker_enabled = stopped != HK_OK;
+            if(muted != HK_OK || stopped != HK_OK)
+                s_audio.codec_ready = 0U;
+            if(muted != HK_OK)
+                stopped = muted;
+        }
+        else
+            stopped = speaker_disable() ? HK_OK : HK_ERR_IO;
+        if(result == HK_OK)
+            result = stopped;
+    }
     if(was_active)
     {
         i2s[AUDIO_I2S]->cer = 0U;
@@ -279,7 +315,7 @@ static hk_result_t audio_prepare(hk_audio_direction_t direction)
     if(!s_audio.codec_ready)
     {
         if(!codec_configure())
-            return audio_finish(HK_ERR_IO);
+            return audio_finish(HK_ERR_IO, NULL);
         s_audio.codec_ready = 1U;
     }
     if(direction == HK_AUDIO_PLAY)
@@ -287,7 +323,7 @@ static hk_result_t audio_prepare(hk_audio_direction_t direction)
         s_audio.speaker_enabled = 1U;
         if(!codec_write(0x38, speaker_gain(s_volume)) ||
            !codec_write(0x1d, 0x02) || !codec_write(0x1e, 0xa0))
-            return audio_finish(HK_ERR_IO);
+            return audio_finish(HK_ERR_IO, NULL);
     }
     s_audio.deadline_us = hal_time_us() + AUDIO_SETTLE_US;
     s_audio.direction = direction;
@@ -537,12 +573,12 @@ hk_result_t hal_audio_poll(void)
         if(s_stream.active && s_audio.direction == HK_AUDIO_PLAY && !s_stream.ready)
             return HK_PENDING;
         if(s_audio.direction == HK_AUDIO_PLAY && !codec_write(0x36, s_volume ? 0x00U : 0x20U))
-            return audio_finish(HK_ERR_IO);
+            return audio_finish(HK_ERR_IO, NULL);
         /* A failed/cancelled transfer cannot reuse the DMA buffer until
          * this dedicated channel has gone idle. The SDK calls below only
          * enter their internal wait once this condition is already met. */
         if(!dmac_is_idle(AUDIO_DMA))
-            return audio_finish(HK_ERR_BUSY);
+            return audio_finish(HK_ERR_BUSY, NULL);
         if(s_stream.active)
         {
             s_audio.state = AUDIO_TRANSFERRING;
@@ -550,7 +586,7 @@ hk_result_t hal_audio_poll(void)
             {
                 (void)i2s[AUDIO_I2S]->channel[I2S_CHANNEL_0].ror;
                 if(s_stream.end)
-                    return audio_finish(HK_OK);
+                    return audio_finish(HK_OK, NULL);
             }
             s_audio.deadline_us = now;
             start_stream_dma();
@@ -568,7 +604,7 @@ hk_result_t hal_audio_poll(void)
         return HK_PENDING;
     }
     if(s_audio.state == AUDIO_DRAINING)
-        return now < s_audio.deadline_us ? HK_PENDING : audio_finish(HK_OK);
+        return now < s_audio.deadline_us ? HK_PENDING : audio_finish(HK_OK, NULL);
     if(s_stream.active)
     {
         hk_result_t result = s_stream.result;
@@ -580,7 +616,7 @@ hk_result_t hal_audio_poll(void)
                 s_audio.deadline_us = now;
             }
             return now - s_audio.deadline_us < 350000U ? HK_PENDING :
-                audio_finish(HK_ERR_DEADLINE_EXCEEDED);
+                audio_finish(HK_ERR_DEADLINE_EXCEEDED, NULL);
         }
         if(s_audio.direction == HK_AUDIO_RECORD && s_stream.taken != s_stream.complete)
             return HK_PENDING;
@@ -590,13 +626,13 @@ hk_result_t hal_audio_poll(void)
             s_audio.deadline_us = now + AUDIO_DRAIN_US;
             return HK_PENDING;
         }
-        return audio_finish(result);
+        return audio_finish(result, NULL);
     }
     if(!dmac_is_idle(AUDIO_DMA))
         return now < s_audio.deadline_us ? HK_PENDING :
-            audio_finish(HK_ERR_DEADLINE_EXCEEDED);
+            audio_finish(HK_ERR_DEADLINE_EXCEEDED, NULL);
     if(!dmac_is_done(AUDIO_DMA))
-        return audio_finish(HK_ERR_IO);
+        return audio_finish(HK_ERR_IO, NULL);
     if(s_audio.direction == HK_AUDIO_PLAY)
     {
         s_audio.state = AUDIO_DRAINING;
@@ -605,11 +641,16 @@ hk_result_t hal_audio_poll(void)
     }
     __sync_synchronize();
     unpack_samples(s_audio.pcm, dma, s_audio.frames);
-    return audio_finish(HK_OK);
+    return audio_finish(HK_OK, NULL);
 }
 
 hk_result_t hal_audio_cancel(void)
 {
-    return audio_finish(HK_OK);
+    return audio_finish(HK_OK, NULL);
+}
+
+hk_result_t hal_audio_cancel_until(hk_deadline_t deadline)
+{
+    return audio_finish(HK_OK, &deadline);
 }
 #endif

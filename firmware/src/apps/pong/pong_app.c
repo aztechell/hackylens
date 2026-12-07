@@ -139,7 +139,7 @@ static hk_result_t pong_event(
 }
 
 static hk_result_t pong_render(
-    const hk_app_context_t *ctx, hk_app_surface_t *surface)
+    const hk_app_context_t *ctx, hk_app_surface_t surface)
 {
     pong_state_t *state = NULL;
     pong_view_state_t current;

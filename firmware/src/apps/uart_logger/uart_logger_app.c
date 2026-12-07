@@ -319,13 +319,13 @@ static hk_result_t logger_event(const hk_app_context_t *ctx, const hk_app_event_
     return HK_OK;
 }
 
-static hk_result_t draw_text(hk_app_surface_t *surface, uint16_t x, uint16_t y, const char *text)
+static hk_result_t draw_text(hk_app_surface_t surface, uint16_t x, uint16_t y, const char *text)
 {
     const hk_display_rect_t area = {x, y, 216U, 24U};
     return hk_app_surface_text(surface, &area, text, strlen(text), 0xffffU);
 }
 
-static hk_result_t logger_render(const hk_app_context_t *ctx, hk_app_surface_t *surface)
+static hk_result_t logger_render(const hk_app_context_t *ctx, hk_app_surface_t surface)
 {
     (void)ctx;
     logger_app_t *app = (void *)s_storage;

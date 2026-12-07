@@ -125,14 +125,17 @@ static void render(uint8_t trace)
 {
     const hk_app_surface_ops_t ops = {.invalidate = invalidate, .clear = clear,
         .fill_rect = fill, .stroke_rect = stroke, .text = text, .blit = blit, .lock = lock};
-    hk_app_surface_t surface;
+    hk_app_runtime_surface_t surface;
+    hk_app_surface_t token;
     require_true(hk_display_begin_batch(&display) == HK_OK, "start render transaction");
     require_true(hk_app_surface_private_init(&surface, 1U, &display_info, &ops) == HK_OK,
                  "initialize app surface");
-    require_true(hk_app_surface_invalidate(&surface, full ? NULL : &requested) == HK_OK,
+    require_true(hk_app_surface_private_invalidate_region(&surface, full ? NULL : &requested) == HK_OK,
                  "apply requested invalidation");
     draw_commands = locked = 0U;
-    hk_result_t result = accelerometer_v2_entry.render(NULL, &surface);
+    require_true(hk_app_surface_private_activate(&surface, 1U, &token) == HK_OK, "activate app surface");
+    hk_result_t result = accelerometer_v2_entry.render(NULL, token);
+    hk_app_surface_private_deactivate();
     if(result != HK_OK)
         fprintf(stderr, "render result=%d commands=%u samples=%u\n",
                 (int)result, draw_commands, sample_index);

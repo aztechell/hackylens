@@ -21,12 +21,17 @@ uint64_t hal_time_us(void)
     return now_us;
 }
 
-void usleep(uint64_t duration_us)
+uint8_t hal_time_wait_us(uint64_t duration_us)
 {
     printf("{\"event\":\"wait\",\"now_us\":%" PRIu64
            ",\"duration_us\":%" PRIu64 "}\n", now_us, duration_us);
-    if(!freeze_clock)
-        now_us += duration_us;
+    if(freeze_clock)
+    {
+        (void)hal_time_us();
+        return 0U;
+    }
+    now_us += duration_us;
+    return 1U;
 }
 
 static uint8_t cancel_probe(const void *context)

@@ -296,7 +296,7 @@ static void draw_trace(hk_display_surface_t *pixels, const accelerometer_state_t
     raster_label(pixels, 12U, 208U, pixels->width - 24U, "+/-2G / 5 SEC", hk_ui_accent());
 }
 
-static hk_result_t render_trace(hk_app_surface_t *surface, accelerometer_state_t *state)
+static hk_result_t render_trace(hk_app_surface_t surface, accelerometer_state_t *state)
 {
     hk_display_surface_t pixels;
     hk_result_t result = hk_app_surface_lock(surface, &pixels);
@@ -364,7 +364,7 @@ static void draw_events(hk_app_panel_t *panel, const accelerometer_state_t *stat
     hk_app_panel_status(panel, 208U, "OK CLEAR");
 }
 
-static hk_result_t accelerometer_render(const hk_app_context_t *ctx, hk_app_surface_t *surface)
+static hk_result_t accelerometer_render(const hk_app_context_t *ctx, hk_app_surface_t surface)
 {
     accelerometer_state_t *state = app_state(ctx);
     if(!state)

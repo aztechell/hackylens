@@ -24,13 +24,13 @@ typedef enum
 /* A layout helper for the borrowed surface of the current render callback. */
 typedef struct
 {
-    hk_app_surface_t *surface;
+    hk_app_surface_t surface;
     uint16_t width;
     uint16_t height;
     hk_result_t result;
 } hk_app_panel_t;
 
-hk_app_panel_t hk_app_panel_begin(hk_app_surface_t *surface);
+hk_app_panel_t hk_app_panel_begin(hk_app_surface_t surface);
 void hk_app_panel_chrome(hk_app_panel_t *panel, const char *title);
 void hk_app_panel_fill(hk_app_panel_t *panel, uint16_t x, uint16_t y,
                        uint16_t width, uint16_t height, uint16_t color);

@@ -7,7 +7,7 @@
 #include "hk_ui.h"
 #include "../config/menu_layout.h"
 
-hk_app_panel_t hk_app_panel_begin(hk_app_surface_t *surface)
+hk_app_panel_t hk_app_panel_begin(hk_app_surface_t surface)
 {
     hk_display_info_t info;
     hk_app_panel_t panel = {.surface = surface};

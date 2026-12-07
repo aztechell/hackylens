@@ -91,7 +91,7 @@ static hk_result_t app_event(
 
 static hk_result_t app_render(
     const hk_app_context_t *ctx,
-    hk_app_surface_t *surface)
+    hk_app_surface_t surface)
 {
     s_fixture.render_count++;
     if(hk_app_surface_clear(surface, 0U) != HK_OK)

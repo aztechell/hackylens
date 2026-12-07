@@ -291,7 +291,7 @@ static void run_i2c_transaction(const uint8_t *tx, size_t tx_size,
     for(size_t index = tx_size; index < total; ++index)
         require_true(g_i2c_commands[index] == I2C_DATA_CMD_CMD,
                      "read command ordering changed");
-    hal_external_i2c_stop();
+    require_true(hal_external_i2c_stop(UINT64_MAX), "controller stop must succeed");
 }
 
 int main(void)
@@ -348,7 +348,7 @@ int main(void)
     g_uart_rx_dma_words[256] = 0x7aU;
     require_true(!hal_external_uart_collect_rx() && g_uart_received_size == 8U,
                  "overflow must not publish an incomplete UART frame");
-    hal_external_uart_stop();
+    require_true(hal_external_uart_stop(UINT64_MAX), "UART stop must succeed");
     require_true(!g_uart_rx_busy && !hal_external_uart_collect_rx(),
                  "UART stop must release the RX DMA channel");
 
@@ -371,7 +371,7 @@ int main(void)
                          hal_external_uart_send_ready(data, 8U) == 8U,
                      "a new transfer can start after the previous one completed");
         g_dma_aborted = 0U;
-        hal_external_uart_stop();
+        require_true(hal_external_uart_stop(UINT64_MAX), "fast UART stop must succeed");
         require_true(g_dma_aborted && hal_external_uart_tx_idle() &&
                          hal_external_uart_send_ready(data, 1U) == 0U,
                      "stop must abort DMA, release its staging buffer and disable writes");
@@ -409,7 +409,7 @@ int main(void)
             0x42U, 100000U, prefix, sizeof(prefix), rx, sizeof(rx));
         drain_i2c_command();
         memcpy(before, rx, sizeof(rx));
-        hal_external_i2c_stop();
+        require_true(hal_external_i2c_stop(UINT64_MAX), "controller stop must succeed");
         invoke_i2c_irq(I2C_INTR_STAT_TX_EMPTY |
                        I2C_INTR_STAT_RX_FULL);
         require_true(memcmp(rx, before, sizeof(rx)) == 0,
@@ -425,7 +425,7 @@ int main(void)
         invoke_i2c_irq(I2C_INTR_STAT_TX_ABRT);
         require_true(hal_external_i2c_controller_aborted(),
                      "NACK abort must remain latched");
-        hal_external_i2c_stop();
+        require_true(hal_external_i2c_stop(UINT64_MAX), "controller abort must succeed");
     }
     require_true(g_i2c_irq_register_calls == 4U &&
                  g_i2c_irq_unregister_calls == 4U,
@@ -467,7 +467,7 @@ int main(void)
         invoke_i2c_irq(I2C_INTR_STAT_STOP_DET);
         require_true(g_i2c_target_size_at_stop == 1U && g_i2c_target_data[0] == 0x42U,
                      "short writes held inside DMA must be flushed and reported at STOP");
-        hal_external_i2c_stop();
+        require_true(hal_external_i2c_stop(UINT64_MAX), "target stop must succeed");
     }
     puts("HAL_EXTERNAL_LINK_OK uart_rates=3 depth=8 uart_dma_rx=8 i2c_continuous=2 i2c_stop=1 i2c_abort=1 i2c_target_fifo=1");
     return 0;

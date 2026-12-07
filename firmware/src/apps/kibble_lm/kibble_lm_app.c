@@ -305,7 +305,7 @@ static const char *wrap(const char *text, unsigned columns, unsigned *length)
     return text + i;
 }
 
-static hk_result_t kibble_lm_render(const hk_app_context_t *ctx, hk_app_surface_t *surface)
+static hk_result_t kibble_lm_render(const hk_app_context_t *ctx, hk_app_surface_t surface)
 {
     (void)ctx;
     kibble_app_t *app = active;

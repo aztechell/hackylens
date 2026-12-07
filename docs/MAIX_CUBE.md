@@ -3,7 +3,7 @@
 HackyLens supports Maix Cube 2757 from v0.5.0. The `sipeed-maix-cube` board
 uses the `hackylens-cube` runtime profile. Its full build includes RECORDER,
 ACCELEROMETER, and AXP173 on Cube. See the
-[v0.9.0 release notes](releases/v0.9.0.md) for the release checks and the
+[v1.0.0 release notes](releases/v1.0.0.md) for the release checks and the
 [hardware test log](MAIX_CUBE_TEST_LOG.md) for the builds, conditions, and
 results of individual trials. A diagnostic build passed native
 [UART and I2C exchanges over SP-MOD](MAIX_CUBE_TEST_LOG.md#uart-and-i2c-over-sp-mod-2026-11-22).

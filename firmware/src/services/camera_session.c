@@ -44,10 +44,19 @@ void camera_session_snapshot_resume(uint8_t resume_preview)
     camera_capture_snapshot_done(camera_session_ready() && resume_preview);
 }
 
-void camera_service_enter_begin(uint8_t qr_mode, uint8_t ok_is_down)
+uint8_t camera_service_native_entry_available(void)
 {
+    return s_preview_owner != CAMERA_PREVIEW_CLIENT && camera_capture_control_available();
+}
+
+hk_result_t camera_service_enter_begin(uint8_t qr_mode, uint8_t qvga_mode, uint8_t ok_is_down)
+{
+    if(!camera_service_native_entry_available())
+        return HK_ERR_BUSY;
+    camera_service_ide_stop();
     s_blocks_sd_poll = 1U;
     camera_session_set_qr_mode(qr_mode);
+    camera_session_set_qvga_mode(qvga_mode);
 
     camera_session_set_frozen(0);
     camera_capture_reset_session();
@@ -56,6 +65,7 @@ void camera_service_enter_begin(uint8_t qr_mode, uint8_t ok_is_down)
     camera_service_set_light_level(0);
     camera_light_apply();
     camera_service_fps_reset();
+    return HK_OK;
 }
 
 uint8_t camera_service_have_frame(void)
@@ -239,6 +249,8 @@ void camera_service_client_tick(void)
 
 void camera_stop(void)
 {
+    if(!s_blocks_sd_poll)
+        return;
     s_blocks_sd_poll = 0U;
     camera_light_restore_global();
 

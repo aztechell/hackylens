@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -17,6 +18,30 @@ import hmpy_protocol as hmpy  # noqa: E402
 
 
 FIXTURE_PATH = ROOT / "tests" / "fixtures" / "hmpy_golden.json"
+
+
+class HmpyOutputTests(unittest.TestCase):
+    def test_drop_notice_preserves_stdout_and_stderr(self) -> None:
+        compiler = shutil.which("gcc") or shutil.which("cc")
+        if not compiler:
+            self.skipTest("host C compiler not installed")
+        services = ROOT / "firmware/src/services"
+        source = (services / "hmpy_session.c").read_text(encoding="utf-8")
+        event_limit = re.search(r"^#define HMPY_EVENT_DATA_MAX .+$", source, re.MULTILINE)
+        self.assertIsNotNone(event_limit)
+        functions = [event_limit[0]]
+        for name in ("hmpy_wr32", "hmpy_emit_dropped", "hmpy_pump_runtime_output", "hmpy_pump_diagnostics"):
+            match = re.search(rf"^static void {name}\(.*?^\}}", source, re.MULTILINE | re.DOTALL)
+            self.assertIsNotNone(match, name)
+            functions.append(match[0])
+        with tempfile.TemporaryDirectory(prefix="hmpy-drop-") as directory:
+            scratch = Path(directory)
+            (scratch / "hmpy_output_under_test.h").write_text("\n\n".join(functions) + "\n", encoding="utf-8")
+            executable = scratch / ("output.exe" if os.name == "nt" else "output")
+            subprocess.run([compiler, "-std=c11", "-O1", "-Wall", "-Wextra", "-Werror",
+                            f"-I{scratch}", f"-I{services}", str(ROOT / "tests/hmpy_output_harness.c"),
+                            "-o", str(executable)], check=True, cwd=ROOT)
+            subprocess.run([str(executable)], check=True, cwd=ROOT, timeout=10)
 
 
 C_HARNESS = r"""

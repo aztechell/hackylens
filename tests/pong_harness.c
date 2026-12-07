@@ -27,6 +27,7 @@ static uint16_t g_clear_count;
 static uint16_t g_text_count;
 static uint8_t g_record_lcd;
 static hk_app_surface_t g_surface;
+static hk_app_runtime_surface_t g_transaction;
 
 static hk_result_t stub_invalidate(void *user, const hk_display_rect_t *region)
 {
@@ -106,7 +107,9 @@ static void init_surface(void)
         .blit = stub_blit,
     };
 
-    assert(hk_app_surface_private_init(&g_surface, 1U, &info, &ops) == HK_OK);
+    hk_app_surface_private_invalidate(&g_transaction);
+    assert(hk_app_surface_private_init(&g_transaction, 1U, &info, &ops) == HK_OK);
+    assert(hk_app_surface_private_activate(&g_transaction, 1U, &g_surface) == HK_OK);
 }
 
 static void reset_lcd_log(void)
@@ -222,7 +225,7 @@ static void test_dirty_rendering(void)
     current.ball_x += 3;
     g_record_lcd = 1U;
     reset_lcd_log();
-    assert(pong_view_render_frame(&g_surface, previous, current) == HK_OK);
+    assert(pong_view_render_frame(g_surface, previous, current) == HK_OK);
 
     count = pong_view_collect_invalidations(
         previous, current, 0U, regions, HK_APP_MAX_INVALIDATIONS, &full);
@@ -250,7 +253,7 @@ static void test_dirty_rendering(void)
     assert(white_calls > 0U);
 
     reset_lcd_log();
-    assert(pong_view_render_frame(&g_surface, current, current) == HK_OK);
+    assert(pong_view_render_frame(g_surface, current, current) == HK_OK);
     assert(g_fill_call_count == 0U);
     assert(g_clear_count == 0U);
     assert(g_text_count == 0U);
@@ -288,20 +291,20 @@ static void test_single_present_for_full_and_maximal_frames(void)
 
     g_record_lcd = 1U;
     reset_lcd_log();
-    assert(pong_view_render_initial(&g_surface, current) == HK_OK);
+    assert(pong_view_render_initial(g_surface, current) == HK_OK);
     assert(g_clear_count == 1U);
     assert(g_text_count == 1U);
     assert(recorded_commands() <= K210_BASE_BATCH_COMMANDS);
 
     reset_lcd_log();
-    assert(pong_view_render_score(&g_surface, current) == HK_OK);
+    assert(pong_view_render_score(g_surface, current) == HK_OK);
     assert(g_clear_count == 0U);
     assert(g_text_count == 1U);
     assert(g_fill_call_count >= 1U);
     assert(g_fill_calls[0].h < (uint32_t)PONG_FIELD_H);
 
     reset_lcd_log();
-    assert(pong_view_render_frame(&g_surface, previous, current) == HK_OK);
+    assert(pong_view_render_frame(g_surface, previous, current) == HK_OK);
     count = pong_view_collect_invalidations(
         previous, current, 0U, regions, HK_APP_MAX_INVALIDATIONS, &full);
     assert(g_clear_count == 0U);
@@ -329,7 +332,7 @@ int main(void)
         assert(state.ball_x + PONG_BALL_SIZE <= 240);
         reset_lcd_log();
         assert(pong_view_render_initial(
-                   &g_surface, pong_controller_view_state(&state)) == HK_OK);
+                   g_surface, pong_controller_view_state(&state)) == HK_OK);
         for(unsigned index = 0U; index < g_fill_call_count; ++index)
             assert(g_fill_calls[index].x + g_fill_calls[index].w <= 240U);
     }

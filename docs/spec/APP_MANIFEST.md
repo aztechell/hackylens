@@ -6,7 +6,7 @@ stability: experimental
 schema-major: 1
 format-scope: native-app-build
 runtime-parsed: false
-compatibility-app-runtime: >=0.2.0,<0.3.0
+compatibility-app-runtime: >=0.2.0,<0.4.0
 compatibility-capability-api: >=0.1.0,<0.2.0
 ---
 

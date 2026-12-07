@@ -9,7 +9,7 @@ typedef struct
     hk_result_t (*now_us)(void *user, uint64_t *now_us);
     hk_result_t (*render_begin)(
         void *user, const hk_app_runtime_t *runtime,
-        hk_app_surface_t *surface);
+        hk_app_runtime_surface_t *surface);
     hk_result_t (*render_present)(
         void *user, hk_deadline_t deadline);
     hk_result_t (*render_abort)(void *user);
@@ -21,7 +21,7 @@ typedef struct
     hk_app_runtime_ops_t runtime_ops;
     hk_app_switch_ops_t ops;
     const hk_app_t *active;
-    hk_app_surface_t surface;
+    hk_app_runtime_surface_t surface;
     uint64_t next_tick_us;
     hk_input_event_t pending_input;
     hk_app_stop_reason_t pending_close_reason;

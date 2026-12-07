@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include <hackylens/capability/display.h>
+#include <hackylens/capability/display_overlay.h>
 
 #include "display_normative_suite.h"
 #include "lcd_st7789_transport.h"
@@ -239,6 +240,37 @@ static void test_public_overlay_cancel_retry_release(void)
                  "overlay release must restore current BASE");
 }
 
+static void test_overlay_edit_restore_and_keep_batch(void)
+{
+    hk_display_t overlay = {0};
+    const hk_deadline_t deadline = {5000000U};
+    const hk_display_rect_t area = {3, 5, 1U, 1U};
+    const uint16_t replacement = 0xAA55U;
+    uint8_t has_commands = 0U;
+
+    fixture_reset();
+    require_true(hk_display_open(hk_display_service(), HK_DISPLAY_PLANE_OVERLAY, &overlay) == HK_OK &&
+                 hk_display_begin_batch(&overlay) == HK_OK &&
+                 hk_display_fill_rect(&overlay, &area, 0x1234U) == HK_OK &&
+                 hk_display_overlay_edit_begin(&overlay) == HK_OK &&
+                 hk_display_overlay_replace(&overlay, &replacement) == HK_OK,
+                 "edit begins from a staged overlay and can replace its commands");
+    require_true(hk_display_fill_rect(&overlay, &area, 0x4321U) == HK_ERR_INVALID_STATE &&
+                 hk_display_overlay_present(&overlay, deadline, NULL, &has_commands) == HK_ERR_INVALID_STATE &&
+                 hk_display_overlay_edit_finish(&overlay, 1U) == HK_OK,
+                 "replacement can roll back without publishing or overwriting commands");
+    require_true(hk_display_overlay_present(&overlay, deadline, NULL, &has_commands) == HK_OK &&
+                 has_commands && fixture_panel_pixel(3, 5) == 0x1234U &&
+                 fixture_panel_pixel(4, 5) == 0U,
+                 "rollback restored the original command and dirty coverage");
+    require_true(hk_display_fill_rect(&overlay, &(hk_display_rect_t){4, 5, 1U, 1U}, 0x4321U) == HK_OK &&
+                 hk_display_present(&overlay, deadline, NULL) == HK_OK &&
+                 fixture_panel_pixel(3, 5) == 0x1234U && fixture_panel_pixel(4, 5) == 0x4321U,
+                 "retained present preserves old commands and allows appends");
+    require_true(hk_display_close(&overlay, deadline) == HK_OK,
+                 "overlay closes after a retained present and a standard present");
+}
+
 int main(void)
 {
     const hk_display_normative_fixture_t normative = {
@@ -250,6 +282,7 @@ int main(void)
                  "K210 must pass the shared public normative suite");
     test_public_info_ownership_and_capacity();
     test_public_overlay_cancel_retry_release();
+    test_overlay_edit_restore_and_keep_batch();
     require_true(s_begin_calls > 0U && s_write_calls > 0U,
                  "adapter suite must exercise the raw panel transport");
     require_true(!s_stream_active &&

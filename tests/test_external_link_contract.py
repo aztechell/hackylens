@@ -77,6 +77,17 @@ class ExternalLinkContractTests(unittest.TestCase):
             result.stdout,
         )
 
+    def test_k210_stalled_dma_preserves_staging_and_quarantines(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="hackylens-external-retire-") as temp:
+            executable = Path(temp) / ("retire.exe" if os.name == "nt" else "retire")
+            include_paths = ("firmware/include", "firmware/src/capabilities", "platforms/k210/hal", "tests")
+            sources = ("tests/external_link_dma_retirement_harness.c", "firmware/src/capabilities/external_link.c",
+                       "platforms/k210/capabilities/external_link_adapter.c", "platforms/k210/hal/hal_external_link.c")
+            subprocess.run([self.compiler(), "-std=c11", "-O1", "-Wall", "-Wextra", "-Werror",
+                            "-DHAL_EXTERNAL_LINK_TESTING", *(f"-I{ROOT / path}" for path in include_paths),
+                            *(str(ROOT / path) for path in sources), "-o", str(executable)], check=True, cwd=ROOT)
+            subprocess.run([str(executable)], check=True, cwd=ROOT, timeout=15)
+
     def test_public_abi_and_fake_are_fixed_capacity(self) -> None:
         compiler = self.compiler()
         source = """

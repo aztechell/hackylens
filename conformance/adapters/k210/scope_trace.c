@@ -11,6 +11,7 @@ static uint8_t armed;
 static uint8_t hold_link;
 static uint8_t fail_light;
 static uint8_t partial_prepare;
+static void (*retirement_observer)(const char *capability);
 
 static const char *outcome(hk_result_t result)
 {
@@ -33,6 +34,11 @@ void scope_trace_arm(uint8_t link)
 }
 
 void scope_trace_fail_light(void) { fail_light = 1U; }
+
+void scope_trace_observe_retirement(void (*observer)(const char *capability))
+{
+    retirement_observer = observer;
+}
 
 void scope_trace_arm_partial_prepare(void)
 {
@@ -107,6 +113,8 @@ static void trace_retire(const char *capability, hk_deadline_t deadline, hk_resu
     printf("{\"event\":\"provider_retire\",\"capability\":\"%s\",\"deadline_us\":%" PRIu64
            ",\"now_us\":%" PRIu64 ",\"outcome\":\"%s\",\"held_after\":%s}\n",
            capability, deadline.at_us, hk_app_runtime_host_now_us(NULL), outcome(result), held ? "true" : "false");
+    if(retirement_observer)
+        retirement_observer(capability);
 }
 
 hk_result_t __real_hk_lights_retire(hk_lights_t *, hk_deadline_t);

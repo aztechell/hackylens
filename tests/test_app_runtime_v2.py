@@ -100,7 +100,9 @@ class AppRuntimeV2Tests(unittest.TestCase):
             return result
 
     def test_normative_lifecycle_and_latency(self) -> None:
-        result = self.compile_and_run_harness("app_runtime_v2_harness.c")
+        result = self.compile_and_run_harness(
+            "app_runtime_v2_harness.c", ("firmware/src/app_runtime/surface.c",)
+        )
         match = re.fullmatch(
             r"APP_RUNTIME_V2_OK host_event_p99_ns=(\d+) "
             r"host_launch_p99_ns=(\d+) host_stop_p99_ns=(\d+) limit_us=100 "

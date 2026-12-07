@@ -13,6 +13,7 @@
 #include "board_config.h"
 
 #define POWER_BUS_TIMEOUT_US 20000ULL
+#define POWER_BUS_WRITE_POLL_LIMIT 32768U
 #define POWER_ADDRESS 0x34U
 #ifndef POWER_BUS_READ
 #define POWER_BUS_READ(field) (((volatile i2c_t *)I2C1_BASE_ADDR)->field)
@@ -228,24 +229,37 @@ void hal_power_bus_init(void)
     s_bus_ready = 1U;
 }
 
-static uint8_t select_target(uint8_t address, uint8_t reg, uint64_t deadline)
+static hk_result_t write_poll(uint64_t deadline, uint32_t *polls)
 {
+    if(hal_time_us() >= deadline)
+        return HK_ERR_DEADLINE_EXCEEDED;
+    if(*polls == 0U)
+        return HK_ERR_IO;
+    --*polls;
+    return HK_OK;
+}
+
+static hk_result_t select_target(uint8_t address, uint64_t deadline, uint32_t *polls)
+{
+    hk_result_t status;
     if(POWER_BUS_READ(tar) == address)
-        return 1U;
+        return HK_OK;
     POWER_BUS_WRITE(enable, 0U);
     while(POWER_BUS_READ(enable_status) & I2C_ENABLE_STATUS_IC_ENABLE)
-        if(hal_time_us() >= deadline)
-            goto failed;
+    {
+        status = write_poll(deadline, polls);
+        if(status != HK_OK)
+            return status;
+    }
     POWER_BUS_WRITE(tar, address);
     POWER_BUS_WRITE(enable, I2C_ENABLE_ENABLE);
     while(!(POWER_BUS_READ(enable_status) & I2C_ENABLE_STATUS_IC_ENABLE))
-        if(hal_time_us() >= deadline)
-            goto failed;
-    return 1U;
-
-failed:
-    failed(HAL_POWER_TARGET_SELECT, reg);
-    return 0U;
+    {
+        status = write_poll(deadline, polls);
+        if(status != HK_OK)
+            return status;
+    }
+    return HK_OK;
 }
 
 uint8_t hal_onboard_i2c_read_bytes(uint8_t address, uint8_t reg, uint8_t *values,
@@ -261,7 +275,12 @@ uint8_t hal_onboard_i2c_read_bytes(uint8_t address, uint8_t reg, uint8_t *values
     if(!s_bus_ready) hal_power_bus_init();
     if(!s_bus_ready) return 0U;
     deadline = hal_time_us() + POWER_BUS_TIMEOUT_US;
-    if(!select_target(address, reg, deadline)) return 0U;
+    uint32_t polls = POWER_BUS_WRITE_POLL_LIMIT;
+    if(select_target(address, deadline, &polls) != HK_OK)
+    {
+        failed(HAL_POWER_TARGET_SELECT, reg);
+        return 0U;
+    }
     POWER_BUS_WRITE(enable, I2C_ENABLE_ENABLE);
     (void)POWER_BUS_READ(clr_tx_abrt);
     while(POWER_BUS_READ(rxflr))
@@ -305,14 +324,21 @@ uint8_t hal_onboard_i2c_read(uint8_t address, uint8_t reg, uint8_t *value)
     return hal_onboard_i2c_read_bytes(address, reg, value, 1U);
 }
 
-uint8_t hal_onboard_i2c_write(uint8_t address, uint8_t reg, uint8_t value)
+static hk_result_t write_ready(uint8_t address, uint8_t reg, uint8_t value,
+                               uint64_t deadline, uint8_t diagnostics)
 {
-    uint64_t deadline;
-    if(address > 0x7fU) return 0U;
-    if(!s_bus_ready) hal_power_bus_init();
-    if(!s_bus_ready) return 0U;
-    deadline = hal_time_us() + POWER_BUS_TIMEOUT_US;
-    if(!select_target(address, reg, deadline)) return 0U;
+    uint32_t polls = POWER_BUS_WRITE_POLL_LIMIT;
+    hk_result_t result = write_poll(deadline, &polls);
+    if(result != HK_OK)
+        return result;
+    hal_power_failure_stage_t stage = HAL_POWER_TARGET_SELECT;
+    result = select_target(address, deadline, &polls);
+    if(result == HK_OK)
+        result = write_poll(deadline, &polls);
+    if(result != HK_OK)
+        goto error;
+
+    stage = HAL_POWER_TX_IDLE;
     POWER_BUS_WRITE(enable, I2C_ENABLE_ENABLE);
     (void)POWER_BUS_READ(clr_tx_abrt);
     POWER_BUS_WRITE(data_cmd, reg);
@@ -320,15 +346,47 @@ uint8_t hal_onboard_i2c_write(uint8_t address, uint8_t reg, uint8_t value)
     while((POWER_BUS_READ(status) & I2C_STATUS_ACTIVITY) ||
           !(POWER_BUS_READ(status) & I2C_STATUS_TFE))
     {
-        if(POWER_BUS_READ(tx_abrt_source) || hal_time_us() >= deadline)
-            goto failed;
+        if(POWER_BUS_READ(tx_abrt_source))
+            break;
+        result = write_poll(deadline, &polls);
+        if(result != HK_OK)
+            goto error;
     }
     if(POWER_BUS_READ(tx_abrt_source))
-        goto failed;
-    return 1U;
-failed:
-    failed(HAL_POWER_TX_IDLE, reg);
-    return 0U;
+    {
+        result = HK_ERR_IO;
+        goto error;
+    }
+    return HK_OK;
+
+error:
+    if(diagnostics)
+        failed(stage, reg);
+    else
+    {
+        s_bus_ready = 0U;
+        POWER_BUS_WRITE(enable, 0U);
+        (void)POWER_BUS_READ(clr_tx_abrt);
+    }
+    return result;
+}
+
+uint8_t hal_onboard_i2c_write(uint8_t address, uint8_t reg, uint8_t value)
+{
+    if(address > 0x7fU) return 0U;
+    if(!s_bus_ready) hal_power_bus_init();
+    if(!s_bus_ready) return 0U;
+    return write_ready(address, reg, value, hal_time_us() + POWER_BUS_TIMEOUT_US, 1U) == HK_OK;
+}
+
+hk_result_t hal_onboard_i2c_write_until(uint8_t address, uint8_t reg, uint8_t value,
+                                         hk_deadline_t deadline)
+{
+    if(address > 0x7fU)
+        return HK_ERR_INVALID_ARGUMENT;
+    if(hal_time_us() >= deadline.at_us)
+        return HK_ERR_DEADLINE_EXCEEDED;
+    return s_bus_ready ? write_ready(address, reg, value, deadline.at_us, 0U) : HK_ERR_IO;
 }
 
 uint8_t hal_power_read_register(uint8_t reg, uint8_t *value)

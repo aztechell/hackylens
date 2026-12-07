@@ -79,8 +79,8 @@ int main(void)
     uint32_t index;
 
     CHECK(HK_APP_SDK_VERSION_MAJOR == 0U);
-    CHECK(HK_APP_SDK_VERSION_MINOR == 4U);
-    CHECK(HK_APP_SDK_RUNTIME_MAXIMUM_EXCLUSIVE_MINOR == 3U);
+    CHECK(HK_APP_SDK_VERSION_MINOR == 5U);
+    CHECK(HK_APP_SDK_RUNTIME_MAXIMUM_EXCLUSIVE_MINOR == 4U);
     CHECK(HK_APP_SDK_MANIFEST_SCHEMA_MAJOR == 1U);
 
     CHECK(init_minimal(&host, &app, &minimal_app_entry) == 0);
