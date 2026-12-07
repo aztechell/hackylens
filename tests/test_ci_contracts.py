@@ -4,7 +4,9 @@ import importlib.util
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -84,6 +86,92 @@ class CiContractsTest(unittest.TestCase):
                         cwd=repository, text=True, capture_output=True, check=True,
                     ).stdout.splitlines()
                     self.assertEqual(changed, ["first.txt", "second.txt"])
+
+    def test_updated_tag_covers_release_changes_when_previous_object_is_missing(self) -> None:
+        selector = load_tool("ci_diff_range")
+        with tempfile.TemporaryDirectory(prefix="hackylens-tag-range-") as directory:
+            source = Path(directory) / "source"
+            checkout = Path(directory) / "checkout"
+            source.mkdir()
+
+            def git(repository: Path, *args: str) -> str:
+                return subprocess.check_output(
+                    [
+                        "git", "-c", "user.name=CI Range Test",
+                        "-c", "user.email=range@example.invalid",
+                        "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *args,
+                    ],
+                    cwd=repository, text=True,
+                ).strip()
+
+            def commit(name: str, content: str) -> None:
+                (source / name).write_text(content, encoding="utf-8")
+                git(source, "add", name)
+                git(source, "commit", "--quiet", "-m", name)
+
+            git(source, "init", "--quiet", "--initial-branch=main")
+            commit("base.txt", "base\n")
+            git(source, "tag", "-a", "-m", "previous release", "v0.9.0")
+            commit("first.txt", "trailing whitespace \n")
+            git(source, "tag", "-a", "-m", "first attempt", "v1.0.0")
+            git(source, "tag", "v1.0.0-rc.1")
+            previous_tag_object = git(source, "rev-parse", "refs/tags/v1.0.0")
+            commit("second.txt", "second\n")
+            git(source, "tag", "-f", "-a", "-m", "second attempt", "v1.0.0")
+            bundle = source.parent / "reachable.bundle"
+            git(source, "bundle", "create", str(bundle), "--all")
+            git(source.parent, "clone", "--quiet", str(bundle), str(checkout))
+            git(checkout, "switch", "--quiet", "--detach", "v1.0.0")
+            self.assertNotEqual(
+                subprocess.run(
+                    ["git", "cat-file", "-e", previous_tag_object],
+                    cwd=checkout, capture_output=True,
+                ).returncode,
+                0,
+            )
+
+            (checkout / "tools").mkdir()
+            tool = checkout / "tools" / "ci_diff_range.py"
+            shutil.copy2(ROOT / "tools" / tool.name, tool)
+            environment = {
+                **os.environ,
+                "GITHUB_EVENT_NAME": "push",
+                "GITHUB_REF_TYPE": "tag",
+                "PUSH_BEFORE_SHA": previous_tag_object,
+                "DEFAULT_BRANCH": "main",
+            }
+            selected = subprocess.check_output(
+                [sys.executable, str(tool)], cwd=checkout, env=environment, text=True,
+            ).strip()
+            self.assertEqual(selected, "refs/tags/v0.9.0..HEAD")
+            self.assertEqual(
+                git(checkout, "diff", "--name-only", selected).splitlines(),
+                ["first.txt", "second.txt"],
+            )
+            whitespace_check = subprocess.run(
+                ["git", "-c", "core.whitespace=blank-at-eol", "diff", "--check", selected],
+                cwd=checkout, text=True, capture_output=True,
+            )
+            self.assertNotEqual(whitespace_check.returncode, 0)
+            self.assertIn("first.txt:1: trailing whitespace", whitespace_check.stdout)
+            self.assertEqual(
+                selector.select_range(
+                    "push", ref_type="tag", push_before_sha=previous_tag_object, root=source,
+                ),
+                f"{previous_tag_object}..HEAD",
+            )
+            with self.assertRaisesRegex(selector.DiffRangeError, "push-before"):
+                selector.select_range(
+                    "push", ref_type="branch", push_before_sha=previous_tag_object, root=checkout,
+                )
+
+            git(checkout, "tag", "-d", "v0.9.0")
+            self.assertEqual(
+                selector.select_range(
+                    "push", ref_type="tag", push_before_sha=previous_tag_object, root=checkout,
+                ),
+                f"{selector.EMPTY_TREE}..HEAD",
+            )
 
 
 if __name__ == "__main__":
