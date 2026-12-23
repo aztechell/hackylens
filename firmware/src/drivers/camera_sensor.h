@@ -5,8 +5,8 @@
 #include "hal_camera_bus.h"
 #include "../core/camera_types.h"
 
-/* Private, build-selected sensor driver. No sensor discovery or board logic in
- * applications; DVP capture always exports the existing RGB565 frame contract. */
+/* Private camera driver. The board selects the bus and supported sensors.
+ * DVP capture always exports the existing RGB565 frame contract. */
 hk_result_t camera_sensor_init_bus(uint32_t *actual_xclk, uint32_t *actual_sccb);
 hk_result_t camera_sensor_probe_id(uint16_t *mid, uint16_t *pid);
 uint8_t camera_sensor_matches_id(uint16_t mid, uint16_t pid);

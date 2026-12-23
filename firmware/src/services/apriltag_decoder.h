@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+#include "../core/apriltag_corners.h"
+
 #define APRILTAG_INPUT_W 160U
 #define APRILTAG_INPUT_H 120U
 #define APRILTAG_MAX_HAMMING 1
@@ -43,6 +45,7 @@ typedef struct
     int16_t center_y;
     /* Subpixel corners in full-frame 160x120 coordinates, even for a crop. */
     float corners[4][2];
+    vision_apriltag_corners_t pixel_corners;
 } apriltag_result_t;
 
 /* One luma buffer is shared by both core-1 clients. Core 0 fills it only

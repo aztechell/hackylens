@@ -29,7 +29,7 @@ HackyLens v1.1.0 ships firmware for HUSKYLENS SEN0305 and Sipeed Maix Cube.
 
 | Board | Camera | Display |
 | --- | --- | --- |
-| [DFRobot HUSKYLENS SEN0305](https://www.dfrobot.com/product-1922.html?srsltid=AfmBOopFLFOvPDHc_IyIEzhXPL2jOfHyxDgTjD5jBq53ne3zEmhpjHFF) | OV2640 | 320 × 240 |
+| [DFRobot HUSKYLENS SEN0305](https://www.dfrobot.com/product-1922.html?srsltid=AfmBOopFLFOvPDHc_IyIEzhXPL2jOfHyxDgTjD5jBq53ne3zEmhpjHFF) | OV2640 or GC0328 | 320 × 240 |
 | [Sipeed Maix Cube 2757](docs/MAIX_CUBE.md) | OV7740 | 240 × 240 |
 
 Use the firmware package for your board. For other revisions, verify the board,

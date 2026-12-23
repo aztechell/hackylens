@@ -33,13 +33,23 @@ static uint8_t rgb565_luma(uint16_t color)
     return (uint8_t)((r * 77U + g * 150U + b * 29U) >> 8U);
 }
 
-static int16_t scaled_coordinate(double value, uint16_t source_limit, uint16_t output_limit)
+static int16_t pixel_subcoordinate(double pixel)
 {
-    int32_t coordinate = (int32_t)(value * output_limit / source_limit + 0.5);
+    const double scaled = pixel * VISION_APRILTAG_SUBPIXEL_SCALE;
+    if(!(scaled >= INT16_MIN))
+        return INT16_MIN;
+    if(scaled >= INT16_MAX)
+        return INT16_MAX;
+    return (int16_t)(scaled < 0.0 ? scaled - 0.5 : scaled + 0.5);
+}
+
+static int16_t rounded_coordinate(double pixel, uint16_t limit)
+{
+    int32_t coordinate = (int32_t)(pixel + 0.5);
     if(coordinate < 0)
         coordinate = 0;
-    if(coordinate >= output_limit)
-        coordinate = output_limit ? output_limit - 1 : 0;
+    if(coordinate >= limit)
+        coordinate = limit ? limit - 1 : 0;
     return (int16_t)coordinate;
 }
 
@@ -144,14 +154,18 @@ uint8_t apriltag_decoder_scan(apriltag_decoder_t *decoder, uint16_t width,
             zarray_get(detections, i, &detection);
             if(!detection || detection->id < 0 || detection->id > 65535)
                 continue;
-            for(uint8_t corner = 0; corner < 4U; corner++)
+            for(uint8_t corner = 0; corner < VISION_APRILTAG_CORNER_COUNT; corner++)
             {
                 double canonical_x = (detection->p[corner][0] + offset_x) * scale_x;
                 double canonical_y = (detection->p[corner][1] + offset_y) * scale_y;
-                int16_t x = scaled_coordinate(canonical_x, APRILTAG_INPUT_W, width);
-                int16_t y = scaled_coordinate(canonical_y, APRILTAG_INPUT_H, height);
+                double pixel_x = canonical_x * width / APRILTAG_INPUT_W;
+                double pixel_y = canonical_y * height / APRILTAG_INPUT_H;
+                int16_t x = rounded_coordinate(pixel_x, width);
+                int16_t y = rounded_coordinate(pixel_y, height);
                 result->corners[corner][0] = (float)canonical_x;
                 result->corners[corner][1] = (float)canonical_y;
+                result->pixel_corners.xy[corner][0] = pixel_subcoordinate(pixel_x);
+                result->pixel_corners.xy[corner][1] = pixel_subcoordinate(pixel_y);
                 if(x < min_x) min_x = x;
                 if(y < min_y) min_y = y;
                 if(x > max_x) max_x = x;
@@ -168,10 +182,10 @@ uint8_t apriltag_decoder_scan(apriltag_decoder_t *decoder, uint16_t width,
             result->y = min_y;
             result->w = max_x > min_x ? max_x - min_x : 1;
             result->h = max_y > min_y ? max_y - min_y : 1;
-            result->center_x = scaled_coordinate((detection->c[0] + offset_x) * scale_x,
-                                                  APRILTAG_INPUT_W, width);
-            result->center_y = scaled_coordinate((detection->c[1] + offset_y) * scale_y,
-                                                  APRILTAG_INPUT_H, height);
+            result->center_x = rounded_coordinate(
+                (detection->c[0] + offset_x) * scale_x * width / APRILTAG_INPUT_W, width);
+            result->center_y = rounded_coordinate(
+                (detection->c[1] + offset_y) * scale_y * height / APRILTAG_INPUT_H, height);
             count++;
         }
         apriltag_detections_destroy(detections);

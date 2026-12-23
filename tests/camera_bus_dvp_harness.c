@@ -38,6 +38,13 @@ int main(void)
         assert(out == value && transfers == 2);
         assert(controls[0] == 0xA61 && controls[1] == 0x60);
     }
+    uint8_t gc0328_id = 0U;
+    byte = 0x9DU;
+    transfers = 0;
+    assert(hal_camera_sccb_read8(0x21, 0xF0, &gc0328_id, now+100) == HK_OK);
+    assert(gc0328_id == 0x9D && transfers == 2);
+    assert(controls[0] == 0xF043 && controls[1] == 0x42);
+
     uint8_t out = 0xA5;
     stuck = 1;
     assert(hal_camera_bus_read8(1, &out, now+5) == HK_ERR_DEADLINE_EXCEEDED);

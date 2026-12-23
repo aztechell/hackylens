@@ -8,6 +8,10 @@
 
 static uint64_t now;
 static unsigned prepares, dvp_inits, writes, reads, fail_write, fail_read;
+#if !HK_BOARD_CAMERA_OV7740
+static uint8_t gc0328_id;
+static uint8_t gc0328_registers[256];
+#endif
 static void prepare(void) { prepares++; }
 const hk_board_ops_t hk_board_ops = {.camera_prepare = prepare};
 uint64_t hal_time_us(void) { return now; }
@@ -36,6 +40,9 @@ hk_result_t hal_camera_bus_read8(uint8_t reg, uint8_t *out, uint64_t deadline)
     assert(out && deadline == now + 20000U);
     reads++;
     if(fail_read && reads == fail_read) return HK_ERR_DEADLINE_EXCEEDED;
+#if !HK_BOARD_CAMERA_OV7740
+    if(gc0328_id) { *out = 0xFFU; return HK_OK; }
+#endif
     if(reg == 0x1C) *out = 0x7F;
     else if(reg == 0x1D) *out = 0xA2;
     else if(reg == 0x0A) *out = HK_BOARD_CAMERA_OV7740 ? 0x77 : 0x26;
@@ -43,6 +50,25 @@ hk_result_t hal_camera_bus_read8(uint8_t reg, uint8_t *out, uint64_t deadline)
     else *out = 0xFF;
     return HK_OK;
 }
+
+#if !HK_BOARD_CAMERA_OV7740
+hk_result_t hal_camera_sccb_read8(uint8_t address, uint8_t reg, uint8_t *out, uint64_t deadline)
+{
+    assert(address == 0x21U && reg == 0xF0U && deadline == now + 20000U);
+    *out = gc0328_id;
+    return HK_OK;
+}
+
+hk_result_t hal_camera_sccb_write8(uint8_t address, uint8_t reg, uint8_t value, uint64_t deadline)
+{
+    assert(address == 0x21U && deadline == now + 20000U);
+    writes++;
+    if(fail_write && writes == fail_write) return HK_ERR_IO;
+    gc0328_registers[reg] = value;
+    return HK_OK;
+}
+#endif
+
 int main(void)
 {
     uint32_t xclk, rate;
@@ -71,6 +97,28 @@ int main(void)
     writes = 0;
     assert(camera_sensor_select_bank(1) == HK_OK);
     assert(writes == (HK_BOARD_CAMERA_OV7740 ? 0U : 1U));
+#if !HK_BOARD_CAMERA_OV7740
+    gc0328_id = 0xFFU;
+    assert(camera_sensor_probe_id(&mid, &pid) == HK_OK);
+    assert(!camera_sensor_matches_id(mid, pid));
+    gc0328_id = 0x9DU;
+    assert(camera_sensor_probe_id(&mid, &pid) == HK_OK);
+    assert(mid == 0U && pid == 0x9DU && camera_sensor_matches_id(mid, pid));
+
+    writes = 0U;
+    fail_write = 2U;
+    assert(camera_sensor_apply_init_table() == HK_ERR_IO && writes == 2U);
+    fail_write = 0U;
+    assert(camera_sensor_apply_init_table() == HK_OK);
+    assert(gc0328_registers[0x44] == 0x26U && gc0328_registers[0xF2] == 1U);
+    assert(camera_sensor_apply_output_size(320U, 240U) == HK_OK);
+    assert(gc0328_registers[0x56] == 240U && gc0328_registers[0x57] == 1U &&
+           gc0328_registers[0x58] == 64U && gc0328_registers[0x59] == 0x22U);
+
+    gc0328_id = 0U;
+    assert(camera_sensor_probe_id(&mid, &pid) == HK_OK);
+    assert(mid == 0x7FA2U && pid == 0x2642U && camera_sensor_matches_id(mid, pid));
+#endif
     puts("CAMERA_SENSOR_SEQUENCE_OK");
     return 0;
 }

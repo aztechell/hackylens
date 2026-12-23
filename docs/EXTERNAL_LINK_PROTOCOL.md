@@ -188,6 +188,13 @@ increasing down. The points correspond to tag-plane corners `(-1, 1)`,
 The starting point stays tied to the tag's decoded orientation as it
 rotates. The maximum payload is 154 bytes for eight tags.
 
+To check the physical bus from a SparkFun XRP Controller running MicroPython,
+connect Qwiic 0 to the SEN0305 Gravity connector. Match SDA to `T`, SCL to
+`R`, and ground to `-`. Power each board via its own USB cable and leave
+the Gravity `+` pin open. Select I2C mode and launch APRILTAG on the camera.
+Run the [XRP corner reader](../examples/xrp_i2c_apriltag.py) from RAM with
+`mpremote connect <xrp-port> resume run examples/xrp_i2c_apriltag.py`.
+
 ## SEN0305 UART hardware verification
 
 The NodeMCU 1.0 ran a software UART probe from RAM on the SEN0305 Gravity

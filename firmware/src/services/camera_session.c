@@ -140,7 +140,7 @@ uint8_t camera_service_start(void)
         if(result == HK_OK)
         {
             camera_service_note_probe_result(mid, pid);
-            printf("%s sccb addr7=0x%02X mid=0x%04X pid=0x%04X\r\n", camera_log_prefix(), CAMERA_CONTROL_ADDRESS_7BIT, mid, pid);
+            printf("%s sensor id mid=0x%04X pid=0x%04X\r\n", camera_log_prefix(), mid, pid);
             if(camera_sensor_matches_id(mid, pid)) break;
         }
         printf("%s sensor probe attempt=%u result=%d\r\n", camera_log_prefix(), attempt + 1U, (int)result);

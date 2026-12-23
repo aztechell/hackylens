@@ -259,6 +259,14 @@ int main(void)
     apriltag_decoder_fill(pixels, 320U, 240U, NULL);
     assert(apriltag_decoder_scan(&decoder, 320U, 240U, 1U, NULL, tags) == 1U);
     assert(tags[0].id == 42U);
+    for(uint8_t i = 0U; i < VISION_APRILTAG_CORNER_COUNT; i++)
+    {
+        const int16_t *point = tags[0].pixel_corners.xy[i];
+        assert(point[0] > 98 * 16 && point[0] < 198 * 16);
+        assert(point[1] > 58 * 16 && point[1] < 158 * 16);
+        assert(fabsf(point[0] - tags[0].corners[i][0] * 32.0f) <= 0.51f);
+        assert(fabsf(point[1] - tags[0].corners[i][1] * 32.0f) <= 0.51f);
+    }
     apriltag_vector_t pose;
     assert(apriltag_distance_pose(tags[0].corners, 60U, 120.0f, 0U, &pose));
     /* An eight-module black edge is 48 detector pixels at this scale. */
@@ -273,6 +281,14 @@ int main(void)
     assert(apriltag_decoder_scan(&decoder, 320U, 240U, 1U, &region, tags) == 1U);
     assert(tags[0].id == 42U && tags[0].native_resolution);
     assert(abs(tags[0].center_x - 209) <= 1 && abs(tags[0].center_y - 165) <= 1);
+    for(uint8_t i = 0U; i < VISION_APRILTAG_CORNER_COUNT; i++)
+    {
+        const int16_t *point = tags[0].pixel_corners.xy[i];
+        assert(point[0] > 199 * 16 && point[0] < 219 * 16);
+        assert(point[1] > 155 * 16 && point[1] < 175 * 16);
+        assert(fabsf(point[0] - tags[0].corners[i][0] * 32.0f) <= 0.51f);
+        assert(fabsf(point[1] - tags[0].corners[i][1] * 32.0f) <= 0.51f);
+    }
     assert(apriltag_distance_pose(tags[0].corners, 100U, 154.0f, 1U, &pose));
     assert(fabsf(pose.z - 1925.0f) < 125.0f);
     apriltag_decoder_close(&decoder);

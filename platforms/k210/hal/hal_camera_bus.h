@@ -12,4 +12,7 @@ typedef struct {
 hk_result_t hal_camera_bus_init(hal_camera_bus_info_t *info, uint64_t deadline_us);
 hk_result_t hal_camera_bus_read8(uint8_t reg, uint8_t *out, uint64_t deadline_us);
 hk_result_t hal_camera_bus_write8(uint8_t reg, uint8_t value, uint64_t deadline_us);
+/* DVP/SCCB only. Access a sensor at an alternate 7-bit address. */
+hk_result_t hal_camera_sccb_read8(uint8_t address, uint8_t reg, uint8_t *out, uint64_t deadline_us);
+hk_result_t hal_camera_sccb_write8(uint8_t address, uint8_t reg, uint8_t value, uint64_t deadline_us);
 #endif
