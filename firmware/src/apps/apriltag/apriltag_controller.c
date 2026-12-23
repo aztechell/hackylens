@@ -302,6 +302,18 @@ static const apriltag_result_t *apriltag_update_target(uint16_t width, uint16_t 
     return selected;
 }
 
+static int16_t apriltag_subpixel_coordinate(float coordinate, float scale)
+{
+    float value = roundf(coordinate * scale * VISION_APRILTAG_SUBPIXEL_SCALE);
+    if(!isfinite(value))
+        return 0;
+    if(value < INT16_MIN)
+        return INT16_MIN;
+    if(value > INT16_MAX)
+        return INT16_MAX;
+    return (int16_t)value;
+}
+
 static void apriltag_update_results(uint64_t now_us)
 {
     uint32_t sequence;
@@ -315,6 +327,10 @@ static void apriltag_update_results(uint64_t now_us)
     uint16_t width, height;
     camera_service_frame_info(&width, &height);
     vision_result_item_t items[APRILTAG_RESULT_MAX];
+    vision_apriltag_corners_t corners[APRILTAG_RESULT_MAX];
+    /* The decoder normalizes both NEAR and FAR to the same 160x120 space. */
+    const float corner_scale_x = (float)width / APRILTAG_INPUT_W;
+    const float corner_scale_y = (float)height / APRILTAG_INPUT_H;
     uint8_t published_count = 0U;
     const apriltag_result_t *nearest = NULL;
     uint32_t best = UINT32_MAX;
@@ -336,9 +352,17 @@ static void apriltag_update_results(uint64_t now_us)
         }
         if(preferences->output_mode == APRILTAG_OUTPUT_SELECTED && !selected)
             continue;
-        items[published_count++] = vision_result_block(
+        items[published_count] = vision_result_block(
             tag->id, tag->hamming, tag->confidence, tag->x, tag->y,
             tag->x + tag->w, tag->y + tag->h, height, 0U);
+        for(uint8_t corner = 0U; corner < VISION_APRILTAG_CORNER_COUNT; corner++)
+        {
+            corners[published_count].xy[corner][0] =
+                apriltag_subpixel_coordinate(tag->corners[corner][0], corner_scale_x);
+            corners[published_count].xy[corner][1] =
+                apriltag_subpixel_coordinate(tag->corners[corner][1], corner_scale_y);
+        }
+        published_count++;
     }
     if(nearest)
     {
@@ -359,7 +383,7 @@ static void apriltag_update_results(uint64_t now_us)
             g_far_misses = 0U;
         }
     }
-    vision_result_publish(VISION_SOURCE_APRILTAG, width, height, items, published_count);
+    vision_result_publish_apriltag(width, height, items, corners, published_count);
     if(count)
     {
         g_read_count++;

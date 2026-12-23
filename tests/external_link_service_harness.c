@@ -375,6 +375,20 @@ void debug_console_write_text(const char *text)
     (void)snprintf(s_debug_line, sizeof(s_debug_line), "%s", text);
 }
 
+static uint8_t request_tag_corners(hk_link_message_t *message)
+{
+    size_t length = hk_link_frame_encode(HK_LINK_GET_TAG_CORNERS, 0x2468U,
+                                         NULL, 0U, s_target_rx, sizeof(s_target_rx));
+    s_target_event = (hk_external_link_target_event_t){
+        sizeof(s_target_event), HK_EXTERNAL_LINK_TARGET_EVENT_VERSION,
+        HK_EXTERNAL_LINK_TARGET_EVENT_WRITE, (uint32_t)length, 0U, 0U,
+    };
+    s_target_pending = 1U;
+    external_link_service_tick();
+    return hk_link_frame_decode(s_target_tx, s_target_tx_size, message) &&
+           message->type == HK_LINK_TAG_CORNERS && message->sequence == 0x2468U;
+}
+
 static int check_i2c_vision_results(void)
 {
     static const vision_source_t sources[] = {
@@ -440,6 +454,65 @@ static int check_i2c_vision_results(void)
             CHECK(memcmp(item + 1U, block_wire + 1U, sizeof(block_wire) - 1U) == 0);
         }
     }
+    return 0;
+}
+
+static int check_i2c_tag_corners(void)
+{
+    const uint8_t header[] = {VISION_SOURCE_APRILTAG, VISION_RESULT_MAX_ITEMS,
+                              64U, 1U, 240U, 0U};
+    const uint8_t tag_wire[] = {
+        42U, 0U, 0xf8U, 0xffU, 0x23U, 0x01U, 0x45U, 0x02U, 0x67U, 0x03U,
+        0x89U, 0x04U, 0xabU, 0x05U, 0xcdU, 0x06U, 0xefU, 0x07U,
+    };
+    const vision_apriltag_corners_t ordered = {
+        .xy = {{-8, 0x123}, {0x245, 0x367}, {0x489, 0x5ab}, {0x6cd, 0x7ef}},
+    };
+    vision_result_item_t blocks[VISION_RESULT_MAX_ITEMS];
+    vision_apriltag_corners_t corners[VISION_RESULT_MAX_ITEMS];
+    for(uint8_t i = 0U; i < VISION_RESULT_MAX_ITEMS; i++)
+    {
+        blocks[i] = vision_result_block(42U + i, 0U, 900U, 0U, 18U, 110U, 127U, 240U, 0U);
+        corners[i] = ordered;
+    }
+
+    vision_result_publish_apriltag(320U, 240U, blocks, corners, VISION_RESULT_MAX_ITEMS);
+    hk_link_message_t message;
+    CHECK(request_tag_corners(&message));
+    CHECK(message.payload_length == 10U + VISION_RESULT_MAX_ITEMS * sizeof(tag_wire));
+    CHECK(memcmp(message.payload + 4U, header, sizeof(header)) == 0);
+    for(uint8_t i = 0U; i < VISION_RESULT_MAX_ITEMS; i++)
+    {
+        const uint8_t *item = message.payload + 10U + i * sizeof(tag_wire);
+        CHECK(item[0] == tag_wire[0] + i);
+        CHECK(memcmp(item + 1U, tag_wire + 1U, sizeof(tag_wire) - 1U) == 0);
+    }
+
+    vision_result_snapshot_t boxes;
+    hk_vision_read(&boxes);
+    CHECK(boxes.source == VISION_SOURCE_APRILTAG && boxes.count == VISION_RESULT_MAX_ITEMS);
+    CHECK(memcmp(boxes.items, blocks, sizeof(blocks)) == 0);
+    CHECK(message.payload[0] == (uint8_t)boxes.frame_id);
+    CHECK(request_tag_corners(&message));
+    CHECK(message.payload[0] == (uint8_t)boxes.frame_id);
+
+    vision_result_publish_apriltag(320U, 240U, NULL, NULL, 0U);
+    CHECK(request_tag_corners(&message));
+    CHECK(message.payload_length == 10U && message.payload[5] == 0U);
+    CHECK(message.payload[0] == (uint8_t)(boxes.frame_id + 1U));
+    CHECK(message.payload[4] == VISION_SOURCE_APRILTAG && message.payload[8] == 240U);
+
+    vision_result_publish_apriltag(320U, 240U, blocks, corners, 1U);
+    vision_result_clear(VISION_SOURCE_APRILTAG);
+    CHECK(request_tag_corners(&message));
+    CHECK(message.payload_length == 10U);
+    CHECK(memcmp(message.payload + 4U, (uint8_t[6]){0}, 6U) == 0);
+
+    vision_result_publish_apriltag(320U, 240U, blocks, corners, 1U);
+    vision_result_publish(VISION_SOURCE_FACE, 320U, 240U, blocks, 1U);
+    CHECK(request_tag_corners(&message));
+    CHECK(message.payload_length == 10U);
+    CHECK(memcmp(message.payload + 4U, (uint8_t[6]){0}, 6U) == 0);
     return 0;
 }
 
@@ -576,6 +649,7 @@ int main(void)
     CHECK(s_target_tx_size == expected_size);
     CHECK(memcmp(s_target_tx, expected, expected_size) == 0);
     CHECK(check_i2c_vision_results() == 0);
+    CHECK(check_i2c_tag_corners() == 0);
 
     hk_external_link_t other = {0};
     const uint32_t target_configs = s_target_configs;

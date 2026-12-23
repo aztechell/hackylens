@@ -120,6 +120,7 @@ the response is ready and bytes clocked after it is complete return zero.
 | `0x01 GET_INFO` | `0x81 INFO` | none |
 | `0x02 GET_RESULTS` | `0x82 RESULTS` | none |
 | `0x03 PING` | `0x83 PONG` | arbitrary bytes, echoed |
+| `0x04 GET_TAG_CORNERS` | `0x84 TAG_CORNERS` | none |
 | Unsupported type or unexpected payload on a valid frame | `0xFF ERROR` | one-byte error code |
 
 Frames with an invalid header, length, version, or CRC are dropped.
@@ -167,7 +168,25 @@ UART or I2C. Both NEAR and FAR report the native tag ID, Hamming distance,
 confidence and bounding rectangle in the 320×240 capture. The app's Output
 setting controls whether the snapshot includes all detections or selected IDs.
 The USB debug command `HKTAGINFO` reports optical and horizontal range in
-millimeters. External Link v1 carries the bounding rectangle and tag metadata.
+millimeters.
+
+## AprilTag corner results
+
+`GET_TAG_CORNERS` reads the latest completed frame from the native APRILTAG
+app. `TAG_CORNERS` uses the same ten-byte header as `RESULTS`. The frame ID
+matches the bounding-box publication for the same frame and can be compared
+across polls to detect fresh data. A frame without detections has source
+`3` and count zero. Outside the APRILTAG app the source, count, width and
+height are zero. The app's Output setting applies to both commands.
+
+The header is followed by `count` 18-byte records. Each record starts with
+the native AprilTag ID as `u16`, followed by four `(x:i16, y:i16)` pairs in
+detector order. Divide each signed coordinate by 16 to get pixels in the
+capture image, with the origin at the upper left, x increasing right and y
+increasing down. The points correspond to tag-plane corners `(-1, 1)`,
+`(1, 1)`, `(1, -1)`, `(-1, -1)` in the AprilTag detector convention.
+The starting point stays tied to the tag's decoded orientation as it
+rotates. The maximum payload is 154 bytes for eight tags.
 
 ## SEN0305 UART hardware verification
 

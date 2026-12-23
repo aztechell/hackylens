@@ -14,9 +14,11 @@ typedef enum
     HK_LINK_GET_INFO = 0x01,
     HK_LINK_GET_RESULTS = 0x02,
     HK_LINK_PING = 0x03,
+    HK_LINK_GET_TAG_CORNERS = 0x04,
     HK_LINK_INFO = 0x81,
     HK_LINK_RESULTS = 0x82,
     HK_LINK_PONG = 0x83,
+    HK_LINK_TAG_CORNERS = 0x84,
     HK_LINK_ERROR = 0xFF,
 } hk_link_message_type_t;
 

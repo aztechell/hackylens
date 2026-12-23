@@ -13,11 +13,15 @@
 #include "external_link_protocol.h"
 #include "settings_persistence.h"
 #include "settings_service.h"
-#include <hackylens/capability/vision.h>
+#include "vision_result_service.h"
 
 #define LINK_RESULT_HEADER_SIZE 10U
 #define LINK_ITEM_WIRE_SIZE 16U
+#define LINK_TAG_WIRE_SIZE (2U + 4U * VISION_APRILTAG_CORNER_COUNT)
 #define UART_RX_STAGING_BYTES 32U
+
+_Static_assert(LINK_RESULT_HEADER_SIZE + VISION_RESULT_MAX_ITEMS * LINK_TAG_WIRE_SIZE <=
+               HK_LINK_MAX_PAYLOAD, "AprilTag corners must fit in one frame");
 
 static external_link_transport_t g_transport = EXTERNAL_LINK_UART;
 #ifdef IO_EXTERNAL_SPMOD_UART_R
@@ -66,12 +70,21 @@ static void write_u32(uint8_t *data, uint32_t value)
     data[3] = (uint8_t)(value >> 24);
 }
 
+static void write_result_header(uint8_t *data, uint32_t frame_id, uint8_t source,
+                                uint8_t count, uint16_t width, uint16_t height)
+{
+    write_u32(data, frame_id);
+    data[4] = source;
+    data[5] = count;
+    write_u16(data + 6, width);
+    write_u16(data + 8, height);
+}
+
 static uint16_t make_response(const hk_link_message_t *request, uint8_t *frame, size_t capacity)
 {
     uint8_t payload[HK_LINK_MAX_PAYLOAD];
     uint16_t payload_length = 0U;
     uint8_t response_type;
-    vision_result_snapshot_t results;
 
     if(request->payload_length != 0U && request->type != HK_LINK_PING)
     {
@@ -92,13 +105,11 @@ static uint16_t make_response(const hk_link_message_t *request, uint8_t *frame, 
     }
     else if(request->type == HK_LINK_GET_RESULTS)
     {
+        vision_result_snapshot_t results;
         response_type = HK_LINK_RESULTS;
         hk_vision_read(&results);
-        write_u32(payload, results.frame_id);
-        payload[4] = results.source;
-        payload[5] = results.count;
-        write_u16(payload + 6, results.width);
-        write_u16(payload + 8, results.height);
+        write_result_header(payload, results.frame_id, results.source, results.count,
+                            results.width, results.height);
         payload_length = LINK_RESULT_HEADER_SIZE;
         for(uint8_t i = 0U; i < results.count; i++)
         {
@@ -114,6 +125,27 @@ static uint16_t make_response(const hk_link_message_t *request, uint8_t *frame, 
             write_u16(wire + 12, item->confidence);
             write_u16(wire + 14, item->reserved);
             payload_length += LINK_ITEM_WIRE_SIZE;
+        }
+    }
+    else if(request->type == HK_LINK_GET_TAG_CORNERS)
+    {
+        vision_apriltag_snapshot_t results;
+        response_type = HK_LINK_TAG_CORNERS;
+        vision_result_read_apriltag(&results);
+        write_result_header(payload, results.frame_id, results.source, results.count,
+                            results.width, results.height);
+        payload_length = LINK_RESULT_HEADER_SIZE;
+        for(uint8_t i = 0U; i < results.count; i++)
+        {
+            const vision_apriltag_item_t *item = &results.items[i];
+            uint8_t *wire = payload + payload_length;
+            write_u16(wire, item->id);
+            for(uint8_t corner = 0U; corner < VISION_APRILTAG_CORNER_COUNT; corner++)
+            {
+                write_u16(wire + 2U + 4U * corner, (uint16_t)item->corners.xy[corner][0]);
+                write_u16(wire + 4U + 4U * corner, (uint16_t)item->corners.xy[corner][1]);
+            }
+            payload_length += LINK_TAG_WIRE_SIZE;
         }
     }
     else if(request->type == HK_LINK_PING)
