@@ -111,6 +111,8 @@ int main(void)
     fail_write = 0U;
     assert(camera_sensor_apply_init_table() == HK_OK);
     assert(gc0328_registers[0x44] == 0x26U && gc0328_registers[0xF2] == 1U);
+    assert(gc0328_registers[0x27] == 0xF7U && gc0328_registers[0xC0] == 0x1CU &&
+           gc0328_registers[0x64] == 0x05U && gc0328_registers[0x4F] == 1U);
     assert(camera_sensor_apply_output_size(320U, 240U) == HK_OK);
     assert(gc0328_registers[0x56] == 240U && gc0328_registers[0x57] == 1U &&
            gc0328_registers[0x58] == 64U && gc0328_registers[0x59] == 0x22U);
