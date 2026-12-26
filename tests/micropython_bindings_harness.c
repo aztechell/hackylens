@@ -6,6 +6,8 @@
 
 #include "micropython_binding_test_platform.h"
 #include "micropython_capability_bridge.h"
+#include "micropython_binding_transport.h"
+#include "micropython_runtime.h"
 #include "audio_service.h"
 #include <hackylens/capability/display_overlay.h>
 #include "vision_result_service.h"
@@ -42,6 +44,11 @@ typedef enum
     SCHEDULE_TIMEOUT_BEFORE_TICK,
     SCHEDULE_UART_TICK_THEN_TIMEOUT,
     SCHEDULE_UART_DRAIN,
+    SCHEDULE_RUN_STOP_BEFORE_DISPATCH,
+    SCHEDULE_RUN_EXPIRY_BEFORE_DISPATCH,
+    SCHEDULE_RPC_EXPIRY_BEFORE_DISPATCH,
+    SCHEDULE_RPC_CLOCK_FAIL_BEFORE_DISPATCH,
+    SCHEDULE_DELAYED_FIRST_DISPATCH,
 } test_schedule_t;
 
 static uint64_t g_now_us;
@@ -49,6 +56,9 @@ static uint32_t g_run_id;
 static uint32_t g_sleep_calls;
 static uint32_t g_interrupt_poll;
 static uint32_t g_interrupt_on_poll;
+static uint8_t g_run_stop_requested;
+static uint64_t g_run_deadline_us;
+static uint8_t g_clock_fault;
 static uint32_t g_vm_hook_calls;
 static uint32_t g_unwind_before_ack;
 static uint32_t g_external_suspend_calls;
@@ -178,6 +188,9 @@ static void reset_run(void)
     g_sleep_calls = 0U;
     g_interrupt_poll = 0U;
     g_interrupt_on_poll = 0U;
+    g_run_stop_requested = 0U;
+    g_run_deadline_us = 0U;
+    g_clock_fault = 0U;
     g_vm_hook_calls = 0U;
     g_unwind_before_ack = 0U;
     g_external_suspend_calls = 0U;
@@ -315,6 +328,79 @@ static void test_stop_acknowledged_before_vm_unwind(void)
     micropython_capability_bridge_tick();
     require_true(g_uart_length == stopped_length,
                  "stopped UART request must not progress after VM unwind");
+}
+
+static void test_runtime_interrupt_blocks_queued_dispatch(void)
+{
+    const test_schedule_t schedules[] = {SCHEDULE_RUN_STOP_BEFORE_DISPATCH, SCHEDULE_RUN_EXPIRY_BEFORE_DISPATCH};
+    const uint32_t arguments[6] = {60U, 0U, 0U, 0U, 0U, 0U};
+
+    for(size_t index = 0; index < sizeof(schedules) / sizeof(schedules[0]); index++)
+    {
+        reset_run();
+        g_schedule = schedules[index];
+        const micropython_binding_result_t result = call_binding(MICROPYTHON_BINDING_OP_LED,
+                                                                arguments, NULL, 0U);
+        require_true(g_light_writes == 0U, "queued request changed a light after run stop or expiry");
+        require_true(result == MICROPYTHON_BINDING_ERROR_NOT_ACTIVE && g_vm_hook_calls == 1U &&
+                     !g_unwind_before_ack && micropython_capability_bridge_test_cancel_acknowledged(),
+                     "interrupted request must retire before the VM handles the interrupt");
+    }
+}
+
+static void test_expired_or_invalid_rpc_blocks_dispatch(void)
+{
+    const uint32_t arguments[6] = {60U, 0U, 0U, 0U, 0U, 0U};
+    reset_run();
+    g_schedule = SCHEDULE_RPC_EXPIRY_BEFORE_DISPATCH;
+    require_true(call_binding(MICROPYTHON_BINDING_OP_LED, arguments, NULL, 0U) ==
+                 MICROPYTHON_BINDING_ERROR_TIMEOUT, "expired RPC must report timeout");
+    require_true(!g_light_writes && micropython_capability_bridge_test_cancel_acknowledged(),
+                 "expired RPC must be acknowledged without dispatch");
+
+    reset_run();
+    g_schedule = SCHEDULE_RPC_CLOCK_FAIL_BEFORE_DISPATCH;
+    require_true(call_binding(MICROPYTHON_BINDING_OP_LED, arguments, NULL, 0U) ==
+                 MICROPYTHON_BINDING_ERROR_IO, "clock failure after admission must report I/O error");
+    require_true(!g_light_writes && micropython_capability_bridge_test_cancel_acknowledged(),
+                 "clock failure must retire the queued call without dispatch");
+
+    reset_run();
+    g_clock_fault = 1U;
+    require_true(call_binding(MICROPYTHON_BINDING_OP_LED, arguments, NULL, 0U) ==
+                 MICROPYTHON_BINDING_ERROR_IO, "clock failure at admission must report I/O error");
+    require_true(!g_light_writes && !g_sleep_calls, "invalid clock must prevent admission and waiting");
+}
+
+static void test_led_publishes_earliest_deadline(void)
+{
+    const uint32_t arguments[6] = {21U};
+    const micropython_binding_control_t *control = micropython_binding_transport_control();
+
+    reset_run();
+    g_now_us = 1200U;
+    g_run_deadline_us = 350000U;
+    g_schedule = SCHEDULE_DELAYED_FIRST_DISPATCH;
+    require_true(call_binding(MICROPYTHON_BINDING_OP_LED, arguments, NULL, 0U) == MICROPYTHON_BINDING_OK &&
+                 control->deadline_us == 350000U && g_light_writes == 1U,
+                 "Lights must publish the absolute run limit even after a queue delay");
+
+    reset_run();
+    g_now_us = 1200U;
+    g_run_deadline_us = 7000000U;
+    require_true(call_binding(MICROPYTHON_BINDING_OP_LED, arguments, NULL, 0U) == MICROPYTHON_BINDING_OK &&
+                 control->deadline_us == 501200U && g_light_writes == 1U,
+                 "Lights must keep its 500 ms RPC limit when the run has more time");
+
+    reset_run();
+    g_run_deadline_us = 350000U;
+    g_schedule = SCHEDULE_RPC_EXPIRY_BEFORE_DISPATCH;
+    require_true(call_binding(MICROPYTHON_BINDING_OP_LED, arguments, NULL, 0U) ==
+                 MICROPYTHON_BINDING_ERROR_NOT_ACTIVE &&
+                 control->deadline_us == 350000U && !g_light_writes &&
+                 micropython_capability_bridge_test_cancel_acknowledged() &&
+                 g_vm_hook_calls == 1U && !g_unwind_before_ack,
+                 "Run expiry must retire the LED request before unwinding the VM");
 }
 
 static void test_uart_timeout_prevents_late_completion(void)
@@ -851,6 +937,9 @@ int main(int argc, char **argv)
 #endif
     test_timeout_cancels_before_dispatch();
     test_stop_acknowledged_before_vm_unwind();
+    test_runtime_interrupt_blocks_queued_dispatch();
+    test_expired_or_invalid_rpc_blocks_dispatch();
+    test_led_publishes_earliest_deadline();
     test_uart_timeout_prevents_late_completion();
     test_cleanup_is_idempotent();
     test_uart_completion_waits_for_transmitter_drain();
@@ -867,7 +956,7 @@ int main(int argc, char **argv)
     test_audio_record_and_stop();
     test_accelerometer_binding();
     test_vision_binding();
-    puts("MICROPYTHON_BINDINGS_OK cases=16");
+    puts("MICROPYTHON_BINDINGS_OK cases=20");
     return 0;
 }
 
@@ -1300,6 +1389,8 @@ hk_result_t hk_time_now_us(
     const hk_time_t *handle, uint64_t *value)
 {
     (void)handle;
+    if(g_clock_fault)
+        return HK_ERR_INTERNAL;
     *value = g_now_us;
     return HK_OK;
 }
@@ -1309,6 +1400,8 @@ hk_result_t hk_time_deadline_after_us(
     uint64_t duration_us, hk_deadline_t *deadline)
 {
     (void)handle;
+    if(g_clock_fault)
+        return HK_ERR_INTERNAL;
     deadline->at_us = g_now_us + duration_us;
     return HK_OK;
 }
@@ -1320,6 +1413,16 @@ static void test_sleep_ms(uint32_t duration_ms)
     lights_normative_backend_set_now(g_now_us);
     hk_test_k210_script_before_dispatch();
 #endif
+    if(g_sleep_calls == 1U && g_schedule == SCHEDULE_RUN_STOP_BEFORE_DISPATCH)
+        g_run_stop_requested = 1U;
+    if(g_sleep_calls == 1U && g_schedule == SCHEDULE_RUN_EXPIRY_BEFORE_DISPATCH)
+        g_run_deadline_us = ++g_now_us;
+    if(g_sleep_calls == 1U && g_schedule == SCHEDULE_RPC_EXPIRY_BEFORE_DISPATCH)
+        g_now_us += 500000ULL;
+    if(g_sleep_calls == 1U && g_schedule == SCHEDULE_RPC_CLOCK_FAIL_BEFORE_DISPATCH)
+        g_clock_fault = 1U;
+    if(g_sleep_calls == 1U && g_schedule == SCHEDULE_DELAYED_FIRST_DISPATCH)
+        g_now_us += 300000ULL;
     if(g_schedule == SCHEDULE_TIMEOUT_BEFORE_TICK && g_sleep_calls == 1U)
     {
         g_now_us += 600000ULL;
@@ -1369,11 +1472,21 @@ hk_result_t hk_time_sleep_until(
     return HK_OK;
 }
 
+uint8_t micropython_runtime_run_cancelled(uint32_t run_id)
+{
+    return run_id != g_run_id || g_run_stop_requested || (g_run_deadline_us && g_now_us >= g_run_deadline_us);
+}
+
+void micropython_runtime_get_status(micropython_runtime_status_t *status)
+{
+    *status = (micropython_runtime_status_t){.run_id = g_run_id, .deadline_us = g_run_deadline_us};
+}
+
 uint8_t micropython_runtime_interrupt_pending(void)
 {
     g_interrupt_poll++;
-    return g_interrupt_on_poll != 0U &&
-           g_interrupt_poll >= g_interrupt_on_poll;
+    return micropython_runtime_run_cancelled(g_run_id) ||
+           (g_interrupt_on_poll && g_interrupt_poll >= g_interrupt_on_poll);
 }
 
 void micropython_runtime_vm_hook(void)

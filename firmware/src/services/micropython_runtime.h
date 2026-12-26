@@ -49,6 +49,8 @@ typedef struct
 uint8_t micropython_runtime_start(const char *source, size_t length,
                                   uint32_t time_limit_ms);
 uint8_t micropython_runtime_request_stop(void);
+/* Core 0 checks the run before dispatching ordinary binding operations. */
+uint8_t micropython_runtime_run_cancelled(uint32_t run_id);
 void micropython_runtime_poll(void);
 void micropython_runtime_get_status(micropython_runtime_status_t *status);
 size_t micropython_runtime_read_output(char *destination, size_t capacity);

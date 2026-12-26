@@ -32,6 +32,8 @@ typedef struct __attribute__((aligned(64)))
     volatile uint32_t input_length;
     volatile uint32_t output_length;
     volatile uint32_t result;
+    /* Publish the absolute operation deadline before the request ticket. */
+    volatile uint64_t deadline_us;
     volatile uint8_t data[MICROPYTHON_BINDING_MAILBOX_BYTES];
 } micropython_binding_control_t;
 

@@ -76,7 +76,7 @@ class MicroPythonBindingSafetyTests(unittest.TestCase):
                 timeout=30,
             )
 
-        self.assertIn("MICROPYTHON_BINDINGS_OK cases=16", result.stdout)
+        self.assertIn("MICROPYTHON_BINDINGS_OK cases=20", result.stdout)
 
     def test_external_link_dma_and_i2c_fifo_boundaries(self) -> None:
         compiler = self.compiler()

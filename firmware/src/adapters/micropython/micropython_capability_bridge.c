@@ -133,6 +133,20 @@ static uint8_t binding_request_cancelled(
            control->cancel_ticket == ticket;
 }
 
+static micropython_binding_result_t binding_request_status(
+    const micropython_binding_control_t *control,
+    uint32_t ticket, uint32_t run_id)
+{
+    if(!control->run_active || control->run_id != run_id || control->cancel_ticket == ticket)
+        return MICROPYTHON_BINDING_ERROR_TIMEOUT;
+    uint64_t now;
+    if(hk_time_now_us(hk_time_service(), &now) != HK_OK)
+        return MICROPYTHON_BINDING_ERROR_IO;
+    if(now >= control->deadline_us || micropython_runtime_run_cancelled(run_id))
+        return MICROPYTHON_BINDING_ERROR_TIMEOUT;
+    return MICROPYTHON_BINDING_OK;
+}
+
 static uint8_t binding_display_cancelled(const void *context)
 {
     const binding_display_cancel_context_t *cancel_context =
@@ -143,6 +157,7 @@ static uint8_t binding_display_cancelled(const void *context)
         cancel_context->run_id);
 }
 
+#if HK_LIGHTS_ABLATION
 static uint64_t binding_now_us(void)
 {
     uint64_t now = 0U;
@@ -151,7 +166,6 @@ static uint64_t binding_now_us(void)
     return now;
 }
 
-#if HK_LIGHTS_ABLATION
 static hk_lights_pressure_row_t s_pressure_rows[HK_LIGHTS_PRESSURE_ROWS];
 static unsigned s_pressure_used;
 static unsigned s_pressure_dropped;
@@ -253,9 +267,9 @@ static uint8_t binding_lights_cancelled(const void *context)
     const binding_display_cancel_context_t *cancel_context =
         (const binding_display_cancel_context_t *)context;
 
-    return !cancel_context || binding_request_cancelled(
+    return !cancel_context || binding_request_status(
         cancel_context->control, cancel_context->ticket,
-        cancel_context->run_id);
+        cancel_context->run_id) != MICROPYTHON_BINDING_OK;
 }
 
 static hk_result_t binding_claim_light(uint32_t channel, hk_lights_t *handle)
@@ -955,8 +969,9 @@ static micropython_binding_result_t binding_execute(
     control->output_length = 0U;
     if(input_length > binding_input_limit(op))
         return MICROPYTHON_BINDING_ERROR_LIMIT;
-    if(binding_request_cancelled(control, ticket, run_id))
-        return MICROPYTHON_BINDING_ERROR_TIMEOUT;
+    const micropython_binding_result_t interruption = binding_request_status(control, ticket, run_id);
+    if(interruption != MICROPYTHON_BINDING_OK)
+        return interruption;
 
 #if HK_ENABLE_APP_MICROPYTHON
     if(binding_is_storage_operation(op))
@@ -1462,6 +1477,7 @@ void micropython_capability_bridge_prepare(uint32_t run_id)
     control->input_length = 0U;
     control->output_length = 0U;
     control->result = MICROPYTHON_BINDING_OK;
+    control->deadline_us = 0U;
     g_external_owned = 0U;
     g_external = (hk_external_link_t){0};
     g_lights_owned = 0U;
@@ -1508,11 +1524,11 @@ void micropython_capability_bridge_tick(void)
         return;
     micropython_binding_transport_fence();
     run_id = control->run_id;
-    if(binding_request_cancelled(control, ticket, run_id))
+    micropython_binding_result_t interruption = binding_request_status(control, ticket, run_id);
+    if(interruption != MICROPYTHON_BINDING_OK)
     {
         binding_cancel_owned_operation(control->operation);
-        binding_complete_request(control, ticket,
-                                 MICROPYTHON_BINDING_ERROR_TIMEOUT, 1U);
+        binding_complete_request(control, ticket, interruption, 1U);
         return;
     }
 #if HK_LIGHTS_ABLATION
@@ -1545,14 +1561,16 @@ void micropython_capability_bridge_tick(void)
     if(g_audio_ticket)
         return;
 #endif
-    cancelled = binding_request_cancelled(control, ticket, run_id);
+    interruption = binding_request_status(control, ticket, run_id);
+    cancelled = interruption != MICROPYTHON_BINDING_OK;
     binding_display_transaction_finish(
         ticket, run_id,
         (uint8_t)(cancelled || result != MICROPYTHON_BINDING_OK));
     if(cancelled)
     {
         binding_cancel_owned_operation(control->operation);
-        result = MICROPYTHON_BINDING_ERROR_TIMEOUT;
+        if(result == MICROPYTHON_BINDING_OK || result == MICROPYTHON_BINDING_ERROR_TIMEOUT)
+            result = interruption;
     }
 #if HK_LIGHTS_ABLATION
     if(pressure)
@@ -1625,7 +1643,7 @@ micropython_binding_result_t micropython_binding_call(
 {
     micropython_binding_control_t *control = micropython_binding_transport_control();
     uint32_t ticket;
-    uint64_t deadline;
+    hk_deadline_t deadline;
     micropython_binding_result_t result;
     uint32_t produced;
 
@@ -1643,6 +1661,15 @@ micropython_binding_result_t micropython_binding_call(
         return MICROPYTHON_BINDING_ERROR_NOT_ACTIVE;
     if(control->request_ticket != control->complete_ticket)
         return MICROPYTHON_BINDING_ERROR_BUSY;
+    if(binding_deadline_after(binding_rpc_timeout_us(operation, input_length), &deadline) != HK_OK)
+        return MICROPYTHON_BINDING_ERROR_IO;
+
+    /* Publish the earliest limit so the service core and every provider
+     * use the same budget even when the run expires inside an operation. */
+    micropython_runtime_status_t run;
+    micropython_runtime_get_status(&run);
+    if(run.run_id == control->run_id && run.deadline_us && run.deadline_us < deadline.at_us)
+        deadline.at_us = run.deadline_us;
 
     ticket = control->request_ticket + 1U;
     if(ticket == 0U)
@@ -1656,13 +1683,12 @@ micropython_binding_result_t micropython_binding_call(
     control->accepted_ticket = 0U;
     control->cancel_ticket = 0U;
     control->cancel_ack_ticket = 0U;
+    control->deadline_us = deadline.at_us;
     for(size_t i = 0U; i < input_length; i++)
         control->data[i] = input[i];
     micropython_binding_transport_fence();
     control->request_ticket = ticket;
 
-    deadline = binding_now_us() +
-        binding_rpc_timeout_us(operation, input_length);
     while(control->complete_ticket != ticket)
     {
         if(micropython_runtime_interrupt_pending())
@@ -1673,14 +1699,26 @@ micropython_binding_result_t micropython_binding_call(
             micropython_runtime_vm_hook();
             return MICROPYTHON_BINDING_ERROR_NOT_ACTIVE;
         }
-        if(binding_now_us() >= deadline)
+        uint64_t now;
+        const hk_result_t clock_result = hk_time_now_us(hk_time_service(), &now);
+        if(clock_result != HK_OK || now >= deadline.at_us)
         {
             binding_cancel_and_wait(control, ticket);
-            return MICROPYTHON_BINDING_ERROR_TIMEOUT;
+            if(clock_result == HK_OK && micropython_runtime_interrupt_pending())
+            {
+                micropython_runtime_vm_hook();
+                return MICROPYTHON_BINDING_ERROR_NOT_ACTIVE;
+            }
+            return clock_result == HK_OK ? MICROPYTHON_BINDING_ERROR_TIMEOUT : MICROPYTHON_BINDING_ERROR_IO;
         }
         binding_sleep_ms(1U);
     }
     micropython_binding_transport_fence();
+    if(control->cancel_ack_ticket == ticket && micropython_runtime_interrupt_pending())
+    {
+        micropython_runtime_vm_hook();
+        return MICROPYTHON_BINDING_ERROR_NOT_ACTIVE;
+    }
     result = (micropython_binding_result_t)control->result;
     produced = control->output_length;
     if(produced > output_capacity)
@@ -1718,7 +1756,7 @@ const char *micropython_binding_result_name(
 uint8_t micropython_capability_bridge_test_cancel_acknowledged(void)
 {
     micropython_binding_control_t *control = micropython_binding_transport_control();
-    uint32_t ticket = control->cancel_ticket;
+    uint32_t ticket = control->request_ticket;
 
     return ticket != 0U && control->cancel_ack_ticket == ticket &&
            control->complete_ticket == ticket &&

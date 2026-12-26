@@ -267,6 +267,15 @@ uint8_t micropython_runtime_request_stop(void)
     return 1U;
 }
 
+uint8_t micropython_runtime_run_cancelled(uint32_t run_id)
+{
+    const micropython_shared_t *shared = micropython_shared();
+    if(shared->run_id != run_id || !micropython_state_active(shared->state) || shared->stop_requested)
+        return 1U;
+    const uint64_t deadline = shared->deadline_us;
+    return deadline && hal_time_us() >= deadline;
+}
+
 void micropython_runtime_poll(void)
 {
     micropython_shared_t *shared = micropython_shared_init();
