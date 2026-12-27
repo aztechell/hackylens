@@ -9,6 +9,11 @@ from pathlib import Path
 import shutil
 import subprocess
 
+if __package__:
+    from . import windows_preflight
+else:
+    import windows_preflight
+
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKSPACE = ROOT.parent
@@ -98,6 +103,10 @@ def main() -> int:
     print(f"HackyLens {version} full environment check")
     print("=======================================")
     ok = True
+    try:
+        windows_preflight.check(verbose=True)
+    except RuntimeError as exc:
+        ok &= status(False, "Windows test environment", str(exc))
 
     cmake = find_exe(("cmake.exe", "cmake"))
     ok &= status(cmake is not None, "cmake", str(cmake) if cmake else "not found")

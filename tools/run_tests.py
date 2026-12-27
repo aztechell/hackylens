@@ -4,9 +4,15 @@
 from __future__ import annotations
 
 import argparse
+from fnmatch import fnmatch
 from pathlib import Path
 import sys
 import unittest
+
+if __package__:
+    from . import windows_preflight
+else:
+    import windows_preflight
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,6 +45,16 @@ def main(argv: list[str] | None = None) -> int:
     start = args.start_directory.resolve()
     if not start.is_dir():
         parser.error(f"test directory does not exist: {start}")
+    if start == ROOT / "tests":
+        try:
+            windows_preflight.check(
+                sdk=fnmatch("test_app_sdk.py", args.pattern),
+                git=any(fnmatch(name, args.pattern) for name in windows_preflight.GIT_TEST_FILES),
+                verbose=True,
+            )
+        except RuntimeError as exc:
+            print(f"[FAIL] {exc}", file=sys.stderr)
+            return 1
     suite = unittest.defaultTestLoader.discover(
         str(start), pattern=args.pattern, top_level_dir=str(start)
     )

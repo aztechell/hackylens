@@ -9,8 +9,12 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-import tempfile
 import tomllib
+
+if __package__:
+    from .windows_preflight import sdk_workspace
+else:
+    from windows_preflight import sdk_workspace
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -222,7 +226,7 @@ def build_standalone_fixture() -> None:
     make = shutil.which("mingw32-make") or shutil.which("make")
     if not cmake or not ninja or not make:
         raise RuntimeError("cmake, ninja, and make are required for SDK conformance")
-    with tempfile.TemporaryDirectory(prefix="hackylens-app-sdk-") as directory:
+    with sdk_workspace() as directory:
         temp = Path(directory)
         source = temp / "fixture"
         shutil.copytree(FIXTURE, source)
