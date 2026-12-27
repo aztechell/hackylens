@@ -1,0 +1,10 @@
+{
+  "id": "persisted-launcher-boundary",
+  "launch_marker_prefix": "PPA-LAUNCHER ",
+  "phases": ["initial", "full", "reloaded", "cleaned"],
+  "expect": {
+    "accepted": "ok",
+    "rejected": "capacity",
+    "exit_reason": "complete"
+  }
+}

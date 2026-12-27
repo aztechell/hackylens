@@ -1,0 +1,11 @@
+{
+  "id": "k210-micropython-dispatch-boundaries",
+  "script_sha256": "01a99ca48aae2f8e58cad1e91c120332b3049348bc0f5000332e40e776810254",
+  "protocol_version": 1,
+  "binding_timeout_result": 4,
+  "runs": [
+    {"mode": 1, "state_at_dispatch": 3, "terminal_state": 0, "exit_reason": 2},
+    {"mode": 2, "state_at_dispatch": 2, "terminal_state": 0, "exit_reason": 3},
+    {"mode": 3, "state_at_dispatch": 2, "terminal_state": 4, "exit_reason": 1}
+  ]
+}

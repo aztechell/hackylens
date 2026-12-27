@@ -1,0 +1,13 @@
+{
+  "id": "k210-micropython-pressure",
+  "protocol_version": 1,
+  "heap_bytes": 131072,
+  "minimum_usable_heap_bytes": 122880,
+  "block_bytes": 2048,
+  "block_count_limit": 64,
+  "minimum_payload_bytes": 114688,
+  "maximum_recovery_growth_bytes": 1024,
+  "normal_limit_ms": 5000,
+  "expiry_limit_ms": 1600,
+  "phases": ["normal", "exception", "normal", "stop", "normal", "deadline", "normal"]
+}
