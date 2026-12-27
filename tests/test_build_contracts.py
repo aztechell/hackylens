@@ -367,9 +367,10 @@ class BuildContractsTest(unittest.TestCase):
         self.assertRegex(poll, r"if\(executor_done\)\s+g_ticket = 0U;")
 
     def test_micropython_build_date_is_pinned_to_dependency_revision(self):
-        with mock.patch.dict(
-            "os.environ", {"SOURCE_DATE_EPOCH": "1"}, clear=False
-        ):
+        # Restoring os.environ in place deletes inherited empty Git values
+        # from the Windows process environment used by later subprocesses.
+        inherited = dict(BUILD_FIRMWARE.os.environ, SOURCE_DATE_EPOCH="1")
+        with mock.patch.object(BUILD_FIRMWARE.os, "environ", inherited):
             environment = BUILD_FIRMWARE.micropython_build_environment()
 
         epoch = BUILD_FIRMWARE.MICROPYTHON_SOURCE_DATE_EPOCH
