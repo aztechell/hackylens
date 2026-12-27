@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import app_composition
 import hkflash
 from hmpy_client import HmpyClient, HmpyClientError, open_serial_transport
-from hmpy_protocol import MAX_PAYLOAD_SIZE, MessageType, ProtocolDecodeError
+from hmpy_protocol import MessageType, ProtocolDecodeError
 from sky_glide_bench import command
 
 
@@ -30,6 +30,9 @@ BOARDS = ("huskylens-sen0305", "sipeed-maix-cube")
 DIAGNOSTIC_SUFFIX = "-q03-launcher"
 TERMINAL = {0, 4, 5}
 ACTIVE = {1, 2, 3}
+# A single READ spans multiple 512-byte responses. Bound its duration and
+# memory use even when the file reaches the HMPY maximum of 256 KiB.
+INVENTORY_READ_SIZE = 16 * 1024
 
 
 def write_json(path: Path, record: dict) -> None:
@@ -78,14 +81,13 @@ def session(port: str, board: str, version: str):
 
 def files(client: HmpyClient) -> dict:
     result = {}
-    read_size = MAX_PAYLOAD_SIZE - 8  # A READ response includes offset and total length.
     for entry in client.list_files():
         stat = client.stat(entry.name)
         if stat.size != entry.size:
             raise ValueError(f"USERFS file length changed during inventory: {entry.name}")
         fingerprint = hashlib.sha256()
-        for offset in range(0, entry.size, read_size):
-            length = min(read_size, entry.size - offset)
+        for offset in range(0, entry.size, INVENTORY_READ_SIZE):
+            length = min(INVENTORY_READ_SIZE, entry.size - offset)
             chunk = client.read_file(entry.name, offset=offset, length=length)
             if len(chunk) != length:
                 raise ValueError(f"USERFS read ended during inventory: {entry.name}")

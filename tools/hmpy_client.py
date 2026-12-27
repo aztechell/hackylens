@@ -321,9 +321,15 @@ class HmpyClient:
         self._write_all(encode_frame(Frame(message_type, request_id=request_id, payload=payload)))
         deadline = time.monotonic() + (self.timeout if timeout is None else timeout)
         responses: list[Frame] = []
+        reading_files = message_type in (MessageType.LIST, MessageType.STAT, MessageType.READ)
 
         while time.monotonic() < deadline:
-            data = self.transport.read(256)
+            # Pyserial waits for the requested byte count even at the end of
+            # a frame. Drain what is ready or block for just the first byte.
+            size = 256
+            if reading_files:
+                size = min(size, getattr(self.transport, "in_waiting", size) or 1)
+            data = self.transport.read(size)
             if not data:
                 time.sleep(0.002)
                 continue
