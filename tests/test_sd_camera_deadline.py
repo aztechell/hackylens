@@ -11,7 +11,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from conformance.adapters.k210.sd_camera_deadline import (
-    FIELDS, LEGACY_SUFFIX, PROFILE_MS, SUFFIX, check, check_cold, check_profile, show,
+    FIELDS, FULL_BYTES, FULL_MS, FULL_SUFFIX, LEGACY_SUFFIX, PROFILE_MS, SUFFIX,
+    check, check_cold, check_profile, instrument, show,
 )
 
 
@@ -100,6 +101,57 @@ class SdCameraDeadlineTests(unittest.TestCase):
                     {"measurements": report["measurements"][:1]}):
             with self.assertRaises(ValueError):
                 check_profile({**report, **bad})
+
+    def full_report(self, sectors=8):
+        report = self.profile()
+        report.update(full_frame=True, hello={"firmware_version": "1.0.0" + FULL_SUFFIX})
+        for row, reads in zip(report["measurements"], (253, 1), strict=True):
+            row.update(arm=f"Q03SD ARMED 3 {sectors}", limit_ms=FULL_MS)
+            row['status']['deadline_us'] = row['status']['started_us'] + FULL_MS * 1000
+            row["stdout"] += "Q03SD SAVE_US 10000000\n"
+            fields = row["observation"].split()
+            for key, value in (("commands", 225 if sectors == 2 else 113), ("payloads", 451),
+                               ("stops", 225 if sectors == 2 else 113)):
+                fields[2 + FIELDS.index(key)] = str(value)
+            clusters = (451 + sectors - 1) // sectors
+            row["observation"] = (" ".join(fields) +
+                                  f" CHAIN 230454 {clusters} {clusters} {reads + clusters - 1}")
+        return report
+
+    def test_full_bmp_uses_cluster_geometry_and_all_payload_sectors(self):
+        self.assertEqual(FULL_BYTES, 230454)
+        for sectors in (2, 4, 8, 16, 32, 64, 128):
+            report = self.full_report(sectors)
+            out = StringIO()
+            with self.subTest(sectors=sectors), redirect_stdout(out):
+                show(report)
+                self.assertIn("320x240 BMP", out.getvalue())
+                self.assertIn("22.5 KiB/s", out.getvalue())
+                with self.assertRaises(ValueError):
+                    check(report)
+
+    def test_full_bmp_rejects_missing_blocks_bad_time_and_partial_cleanup(self):
+        for old, new in (("113 451 113", "113 450 113"), ("113 451 113", "113 451 112"),
+                         ("230454", "230453"), ("57 57 309", "57 56 309"),
+                         ("57 57 309", "56 56 309"), ("57 57 309", "57 57 308")):
+            report = self.full_report()
+            row = report["measurements"][0]
+            self.assertIn(old, row['observation'])
+            row['observation'] = row['observation'].replace(old, new)
+            with self.subTest(replacement=new), self.assertRaises(ValueError):
+                check_profile(report)
+        for replacement in ("", "Q03SD SAVE_US 510000", "Q03SD SAVE_US 45000000",
+                            "Q03SD SAVE_US 900000\nQ03SD SAVE_US 900001"):
+            report = self.full_report()
+            row = report["measurements"][0]
+            row["stdout"] = row["stdout"].replace("Q03SD SAVE_US 10000000", replacement)
+            with self.subTest(time=replacement), self.assertRaises(ValueError):
+                check_profile(report)
+
+    def test_scan_limits_are_checked_before_editing_staged_sources(self):
+        for ms, sectors in ((0, 32), (81, 32), (40, 0), (40, 33)):
+            with self.subTest(ms=ms, sectors=sectors), self.assertRaisesRegex(ValueError, "scan|search"):
+                instrument(ROOT / "no-staging", scan_ms=ms, scan_sectors=sectors)
 
     def test_long_profile_may_renew_requests_only_within_the_run_budget(self):
         report = self.profile()

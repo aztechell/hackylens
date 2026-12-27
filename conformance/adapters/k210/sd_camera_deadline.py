@@ -4,7 +4,10 @@ Use a fresh records directory with image.json for the staged SD deadline build.
 Run once to build, then with --port COM10 to measure or --show to replay.
 Add --profile to --port to compare two saves without the deadline stimuli.
 These timings do not qualify the 1800 ms deadline.
-On SEN0305 the probe creates, verifies and removes its own 16x16 test BMP.
+Build with --full-frame for 320x240 instead of 16x16 and run with --profile.
+The probe writes and verifies its own test BMP, then frees its entire chain.
+--scan-ms and --scan-sectors are build options for comparing FAT scan slices
+on different cards. They never change the script deadline or installed image.
 Only the cold and final retry rows are regular timings. DATA and PUBLISH
 intentionally wait for expiry inside the measured operation.
 close_us covers the camera_close binding call, including client_us. A dash
@@ -26,7 +29,7 @@ from conformance.adapters.k210.launcher_probe import ACTIVE, files, restore, ses
 from conformance.adapters.k210.micropython_pressure import observe, output
 from conformance.runner.run import read_json, digest
 import hkflash
-from sky_glide_bench import command
+from sky_glide_bench import lines_until, send
 
 STORE = "firmware/src/services/script_sd_store.c"
 CAMERA = "firmware/src/services/camera_data_save.c"
@@ -42,6 +45,9 @@ BINDINGS = "firmware/src/apps/micropython/micropython_bindings.c"
 PROBE = Path(__file__).with_name("sd_camera_deadline_probe.c")
 LEGACY_SUFFIX = "-q03-sd-bounded"
 SUFFIX = "-q03-sd-profile"
+FULL_SUFFIX = "-q03-sd-qvga"
+FULL_BYTES = 54 + 320 * 240 * 3
+FULL_MS = 45000
 SCRIPT_NAME = "q03sd_time.py"
 TIMINGS = ("search_us", "write_us", "publish_us", "client_us")
 IMAGE = "sd-camera-probe.bin"
@@ -70,7 +76,14 @@ SCAN_FIELDS = "start last sectors gaps hint cluster generation".split()
 MAX_ATTEMPTS = 6
 
 
-def instrument(stage: Path) -> None:
+def instrument(stage: Path, *, full_frame=False, scan_ms=40, scan_sectors=32) -> None:
+    if not 1 <= scan_ms <= 80 or not 1 <= scan_sectors <= 32:
+        raise ValueError("invalid FAT search bounds")
+    width, height = (320, 240) if full_frame else (16, 16)
+    patch_text(stage / APPEND, '#define FAT_APPEND_SCAN_SLICE_US 40000U',
+               f'#define FAT_APPEND_SCAN_SLICE_US {scan_ms * 1000}U')
+    patch_text(stage / APPEND, '#define FAT_APPEND_SCAN_SECTORS 32U',
+               f'#define FAT_APPEND_SCAN_SECTORS {scan_sectors}U')
     def before(file, marker, insertion):
         patch_text(stage / file, marker, insertion + '\n' + marker)
 
@@ -119,7 +132,16 @@ def instrument(stage: Path) -> None:
         mp_printf(&mp_plat_print, "Q03SD CLOSE_US %u\n", (unsigned)(end_us - start_us));''')
 
     store = stage / STORE
-    store.write_text(store.read_text(encoding="utf-8") + '\n' + PROBE.read_text(encoding="utf-8"), encoding="utf-8")
+    config = f"\n#define QSD_WIDTH {width}U\n#define QSD_HEIGHT {height}U\n"
+    store.write_text(store.read_text(encoding="utf-8") + config + PROBE.read_text(encoding="utf-8"), encoding="utf-8")
+    if full_frame:
+        begin = "    binding_storage_wait(MICROPYTHON_BINDING_OP_CAMERA_SAVE_BEGIN, args, name, length);"
+        end = "    binding_storage_wait(MICROPYTHON_BINDING_OP_CAMERA_SAVE_STEP, NULL, NULL, 0U);"
+        before(BINDINGS, begin, """    uint64_t save_start = 0U, save_end = 0U;
+    hk_result_t clock_status = hk_time_now_us(hk_time_service(), &save_start);""")
+        after(BINDINGS, end, r'''    if(clock_status == HK_OK && hk_time_now_us(hk_time_service(), &save_end) == HK_OK &&
+       save_end >= save_start)
+        mp_printf(&mp_plat_print, "Q03SD SAVE_US %u\n", (unsigned)(save_end - save_start));''')
     after(ALLOC, '    if(!sd_card_read_block_until(geometry->fat_begin + sector_index, sector, deadline_us))\n        return HK_ERR_IO;',
           '    extern void qsd_scan(uint32_t, uint64_t);\n    qsd_scan(search->next, deadline_us);')
     after(DEBUG, "void debug_uart_handle_command(const char *cmd)\n{", r'''    extern void qsd_command(unsigned);
@@ -130,13 +152,12 @@ def instrument(stage: Path) -> None:
         return;
     }''')
     # Keep the real lease and encoder. Only the local input is replaced.
-    before(CAMERA, '    const photo_source_t source = {', '''    extern void qsd_step(uint64_t);
+    before(CAMERA, '    const photo_source_t source = {', f'''    extern void qsd_step(uint64_t);
     qsd_step(deadline.at_us);
-    static uint16_t red[16U * 16U];
-    for(unsigned i = 0; i < 256U; i++)
-        red[i] = 0xf800U;
+    static uint16_t red[{width * height}] = {{[0 ... {width * height - 1}] = 0xf800U}};
     frame.pixels = red;
-    frame.width = frame.height = 16U;
+    frame.width = {width}U;
+    frame.height = {height}U;
     frame.rotate = 0U;''')
     after(BRIDGE, '        result = camera_data_save_step_until(&g_camera_owner, (hk_deadline_t){control->deadline_us});',
           '        extern void qsd_observe(script_sd_result_t);\n        qsd_observe(result);')
@@ -152,7 +173,7 @@ def instrument(stage: Path) -> None:
     after(DRIVER, '            uint8_t ready = sd_stop_write_run();',
           '            extern void qsd_stopped(uint8_t);\n            qsd_stopped(ready);')
     before(DRIVER, '    if(sd_spi_xfer_until(0xFF, operation_deadline) < 0 ||',
-           '    extern void qsd_payload(void);\n    if(token == 0xfcU) qsd_payload();')
+           '    extern void qsd_payload(void);\n    qsd_payload();')
 
 
 def fingerprints():
@@ -160,14 +181,22 @@ def fingerprints():
             'script_sha256': sha256(SCRIPT).hexdigest()}
 
 
-def build(records):
+def build(records, *, full_frame=False, scan_ms=40, scan_sectors=32):
     sources = (STORE, CAMERA, DRIVER, DIRECTORY, DEBUG, BRIDGE, BINDINGS, ALLOC, APPEND, CLIENT, PROGRAM)
-    result = build_diagnostic(records, IMAGE, sources, instrument, SUFFIX)
-    write_json(records / BUILD, {**result, **fingerprints()})
+    settings = dict(full_frame=full_frame, scan_ms=scan_ms, scan_sectors=scan_sectors)
+    result = build_diagnostic(records, IMAGE, sources, lambda stage: instrument(stage, **settings),
+                              FULL_SUFFIX if full_frame else SUFFIX)
+    write_json(records / BUILD, {**result, **fingerprints(), **settings})
 
 
 def parse_observation(row, require_scan):
-    raw, timed, values = row['observation'].partition(' TIMES_US ')
+    raw, chain_marker, chain = row['observation'].partition(' CHAIN ')
+    row.pop('chain', None)
+    if chain_marker:
+        if not re.fullmatch(r'[0-9]+( [0-9]+){3}', chain):
+            raise ValueError("malformed FAT chain counters")
+        row['chain'] = dict(zip(('bytes', 'clusters', 'released', 'reads'), map(int, chain.split()), strict=True))
+    raw, timed, values = raw.partition(' TIMES_US ')
     raw, grouped, profile = raw.partition(' GROUPS ')
     result, sep, trace = raw.partition(' SCAN ')
     match = re.fullmatch(r'Q03SD OBS' + r' (\d+)' * len(FIELDS), result)
@@ -257,13 +286,32 @@ def check_cold(rows, *, require_success=True):
     return success
 
 
-def check_trial(mode, row, require_scan, *, profile=False):
+def check_trial(mode, row, require_scan, *, profile=False, full_frame=False):
     obs = parse_observation(row, require_scan)
     status = row['status']
     deadline = status['deadline_us']
     ok = mode == 3
     expected = dict(mode=mode, commands=1, payloads=1 if mode == 1 else 2, stops=1, committed=int(ok),
                     timeout=int(not ok), pattern=int(ok), removed=int(ok), absent=1, freed=1)
+    if full_frame:
+        armed = re.fullmatch(r'Q03SD ARMED 3 (\d+)', row.get('arm', ''))
+        sectors = int(armed[1]) if armed else 0
+        if sectors not in (2, 4, 8, 16, 32, 64, 128):
+            raise ValueError("unsupported cluster geometry")
+        blocks = (FULL_BYTES + 511) // 512
+        clusters = (blocks + sectors - 1) // sectors
+        # Four sectors per CMD25, or two on a two-sector cluster. A lone
+        # last sector is transferred by CMD24 without a stop token.
+        run = min(4, sectors)
+        commands = blocks // run + int(blocks % run > 1)
+        expected.update(commands=commands, payloads=blocks, stops=commands)
+        chain = row.get('chain', {})
+        if (chain.get('bytes') != FULL_BYTES or chain.get('clusters') != clusters or
+                chain.get('released') != clusters or
+                chain.get('reads', 0) < row['scan']['sectors'] + clusters - 1):
+            raise ValueError("incomplete full-frame FAT chain or cleanup")
+    elif 'chain' in row and row['chain']['bytes'] != 822:
+        raise ValueError("wrong BMP size for small-frame trial")
     if any(obs[k] != v for k, v in expected.items()):
         raise ValueError(f"unexpected SD effects in trial {mode}: {obs}")
     # The 7 s cold profile spans multiple binding requests, each capped at
@@ -282,22 +330,33 @@ def check_trial(mode, row, require_scan, *, profile=False):
         raise ValueError(f"unexpected interpreter outcome: {status}")
 
 
-def check_profile_row(row):
-    check_trial(3, row, True, profile=True)
+def check_profile_row(row, *, full_frame=False):
+    check_trial(3, row, True, profile=True, full_frame=full_frame)
     scan = row['scan']
-    if (row['limit_ms'] != PROFILE_MS or 'close_us' not in row.get('timings', {}) or
+    if (row['limit_ms'] != (FULL_MS if full_frame else PROFILE_MS) or 'close_us' not in row.get('timings', {}) or
             'Q03SD FRAME 320 240' not in row['stdout'].splitlines() or
             scan['cluster'] < 2 or scan['cluster'] // 128 != scan['last'] // 128):
         raise ValueError("incomplete SD profile")
+    if full_frame:
+        marks = [line for line in row['stdout'].splitlines() if line.startswith("Q03SD SAVE_US")]
+        if len(marks) != 1 or not re.fullmatch(r'Q03SD SAVE_US [0-9]{1,10}', marks[0]):
+            raise ValueError("missing or malformed save time")
+        save = int(marks[0].split()[-1])
+        active = sum(row['timings'][key] for key in ('search_us', 'write_us', 'publish_us'))
+        status = row['status']
+        if save < active or save + row['timings']['close_us'] > status['deadline_us'] - status['started_us']:
+            raise ValueError("inconsistent full-frame save time")
+        row['save_us'] = save
 
 
 def check_profile(report):
     rows = report['measurements']
+    full = report.get('full_frame', False)
     if (not report.get('userfs_restored') or len(rows) != 2 or report.get('passed') or
-            not report.get('hello', {}).get('firmware_version', '').endswith(SUFFIX)):
+            not report.get('hello', {}).get('firmware_version', '').endswith(FULL_SUFFIX if full else SUFFIX)):
         raise ValueError("expected two separate non-qualifying profile measurements")
     for row in rows:
-        check_profile_row(row)
+        check_profile_row(row, full_frame=full)
     first, second = (row['scan'] for row in rows)
     if (first['start'] != 2 or second['start'] != first['hint'] or
             first['generation'] != second['generation']):
@@ -305,7 +364,7 @@ def check_profile(report):
 
 
 def check(report):
-    if not report.get('userfs_restored') or len(report['trials']) != 3:
+    if report.get('full_frame') or not report.get('userfs_restored') or len(report['trials']) != 3:
         raise ValueError("missing trials or USERFS restoration")
     version = report.get('hello', {}).get('firmware_version', '')
     if version.endswith((LEGACY_SUFFIX, SUFFIX)):
@@ -332,7 +391,7 @@ def check(report):
 def show(report):
     if 'measurements' in report:
         check_profile(report)
-        print(f"Profile only ({PROFILE_MS} ms per run). No deadline qualification.")
+        print(f"Profile only ({report['measurements'][0]['limit_ms']} ms per run). No deadline qualification.")
         rows = zip(("cold", "warm"), report['measurements'], strict=True)
     else:
         check(report)
@@ -343,8 +402,14 @@ def show(report):
     columns = (*TIMINGS, "close_us")
     print("trial                 sectors  " + "  ".join(f"{key:>11}" for key in columns))
     for label, row in rows:
+        if row['profile']['largest'] > report.get('scan_sectors', 32):
+            raise ValueError("FAT scan exceeded configured sector count")
         print(f"{label:<20} {row['scan']['sectors']:>8}  " +
               "  ".join(f"{row['timings'].get(key, '-'):>11}" for key in columns))
+        if report.get('full_frame'):
+            print(f"  320x240 BMP: {row['save_us'] / 1e6:.3f} s, "
+                  f"{FULL_BYTES * 1e6 / (1024 * row['save_us']):.1f} KiB/s, "
+                  f"{row['chain']['released']} clusters released")
 
 
 def collect(records, port, *, profile=False):
@@ -352,6 +417,10 @@ def collect(records, port, *, profile=False):
         raise FileExistsError("use a fresh records directory for a new SD trial")
     identity = read_json(records/'image.json')
     built = read_json(records/BUILD)
+    full = built.get('full_frame', False)
+    if full and not profile:
+        raise ValueError("full-frame images are for --profile only")
+    suffix = FULL_SUFFIX if full else SUFFIX
     release = Path(identity['image'])
     board = identity['board']
     att = read_json(release.with_suffix('.attestation.json'))
@@ -368,16 +437,18 @@ def collect(records, port, *, profile=False):
         state = client.status()
         if name in original or (state.runtime_state in ACTIVE and (state.run_id != 1 or state.deadline_us)):
             raise RuntimeError("manual script running or name already taken")
-    report = {**identity, **built, 'cold': [], 'trials': [], 'pattern': '16x16 RGB565 red via real BMP24 encoder',
+    size = '320x240' if full else '16x16'
+    report = {**identity, **built, 'cold': [], 'trials': [], 'pattern': f'{size} RGB565 red via real BMP24 encoder',
               'path':'/PYDATA/Q3SDTEST.BMP', 'passed':False}
     if profile:
         report['measurements'] = []
     def debug(cmd, pattern):
         with hkflash.open_runtime_serial(hkflash.require_serial(),port,115200,timeout=0.08) as link:
-            return command(link,'Q03SD '+cmd,pattern)[-1]
+            send(link, 'Q03SD ' + cmd)
+            return lines_until(link, pattern, timeout=60 if full and cmd == 'CHECK' else 6)[-1]
     try:
         load_ram(port,board,records/IMAGE,records/'sd-camera-ram.log')
-        with session(port, board, version+SUFFIX) as (client, report['hello']):
+        with session(port, board, version+suffix) as (client, report['hello']):
             if files(client) != original:
                 raise ValueError("USERFS changed before SD trials")
         cold = not profile
@@ -387,15 +458,16 @@ def collect(records, port, *, profile=False):
             arm = debug(verb, r'Q03SD (?:BLOCKED|ARMED \d+ \d+)')
             if not arm.startswith(f'Q03SD ARMED {mode} '):
                 raise ValueError(f"SD card unusable or test filename in use: {arm}")
-            row = {'arm':arm, 'limit_ms':LIMIT_MS if cold or mode < 3 else PROFILE_MS}
+            row = {'arm':arm, 'limit_ms':LIMIT_MS if cold or mode < 3 else FULL_MS if full else PROFILE_MS}
             group = 'measurements' if profile else 'cold' if cold else 'trials'
             report[group].append(row)
-            with session(port,board,version+SUFFIX) as (client,_):
+            with session(port,board,version+suffix) as (client,_):
                 run_id=client.run(name,time_limit_ms=row['limit_ms'])
-                status=observe(client,lambda s:s.run_id==run_id and s.runtime_state not in ACTIVE, timeout=10)
+                status=observe(client,lambda s:s.run_id==run_id and s.runtime_state not in ACTIVE,
+                               timeout=max(10, row['limit_ms'] / 1000 + 3))
                 client.poll(0.2)
                 row.update(status=asdict(status), stdout=output(client,run_id))
-            for _ in range(20):
+            for _ in range(300 if full else 20):
                 row['observation']=debug('CHECK',r'Q03SD (?:BUSY|OBS .+)')
                 if row['observation'] != 'Q03SD BUSY':
                     break
@@ -404,7 +476,7 @@ def collect(records, port, *, profile=False):
             if status.source_bytes != len(SCRIPT):
                 raise ValueError("unexpected RAM script size")
             if profile:
-                check_profile_row(row)
+                check_profile_row(row, full_frame=full)
                 continue
             if cold:
                 cold = not check_cold(report['cold'], require_success=len(report['cold']) == MAX_ATTEMPTS)
@@ -431,12 +503,18 @@ if __name__ == '__main__':
     action.add_argument('--port')
     action.add_argument('--show', action='store_true', help='verify and print existing phase timings offline')
     parser.add_argument('--profile', action='store_true', help='time cold and warm saves only (no deadline score)')
+    parser.add_argument('--full-frame', action='store_true', help='build the 320x240 BMP profile')
+    parser.add_argument('--scan-ms', type=int, help='build with a 1..80 ms FAT scan slice (default: 40)')
+    parser.add_argument('--scan-sectors', type=int, help='build with a 1..32 FAT sector cap (default: 32)')
     args=parser.parse_args()
     if args.profile and not args.port:
         parser.error("--profile requires --port")
+    if (args.port or args.show) and (args.full_frame or args.scan_ms is not None or args.scan_sectors is not None):
+        parser.error("specify frame size and FAT scan settings at build time")
     if args.port:
         collect(args.records,args.port,profile=args.profile)
     elif args.show:
         show(read_json(args.records / REPORT))
     else:
-        build(args.records)
+        build(args.records, full_frame=args.full_frame, scan_ms=40 if args.scan_ms is None else args.scan_ms,
+              scan_sectors=32 if args.scan_sectors is None else args.scan_sectors)

@@ -1,8 +1,14 @@
 /* Appended only to the RAM diagnostic's script_sd_store.c. */
 #include "../storage/file_path.h"
 #include "../storage/fat32_file.h"
+#include "../storage/fat32_stream.h"
 #include "../storage/internal/fat32_state_private.h"
+#include "camera_photo_format.h"
 #include "hal_time.h"
+
+#define QSD_BYTES (54U + QSD_WIDTH * QSD_HEIGHT * 3U)
+/* The probe requires at least two 512-byte sectors per cluster. */
+#define QSD_MAX_CLUSTERS ((QSD_BYTES + 1023U) / 1024U)
 
 static struct {
     unsigned mode, payloads, commands, stops, committed, owned, cleanup, published, timed_out;
@@ -11,6 +17,8 @@ static struct {
     uint64_t group_start;
     uint64_t first, last, run, publish, fired;
     uint64_t started[4], elapsed[4];
+    uint32_t chain[QSD_MAX_CLUSTERS], clusters, released, total_scans;
+    unsigned writing, invalid_chain;
 } sd_trial;
 
 #define QSD_FILE "/PYDATA/Q3SDTEST.BMP"
@@ -23,6 +31,8 @@ void qsd_time(unsigned phase, unsigned enter)
     if(!sd_trial.mode || phase >= 4U)
         return;
     uint64_t now = hal_time_us();
+    if(phase == 1U)
+        sd_trial.writing = enter;
     if(enter)
         sd_trial.started[phase] = now;
     else
@@ -37,6 +47,11 @@ void qsd_scan(uint32_t cluster, uint64_t deadline)
         return;
     if(deadline != sd_trial.last || !deadline)
         sd_trial.gaps++;
+    sd_trial.total_scans++;
+    /* SCAN and GROUPS describe the initial search. Later allocations
+       legitimately revisit the same FAT sector at a different offset. */
+    if(s_writer.file.first_cluster)
+        return;
     if(!sd_trial.scans)
         sd_trial.first_scan = cluster;
     else if(cluster != ((sd_trial.last_scan / 128U) + 1U) * 128U)
@@ -91,7 +106,7 @@ void qsd_after_encode(unsigned index, uint64_t deadline)
     }
 }
 
-void qsd_payload(void) { if(sd_trial.mode) sd_trial.payloads++; }
+void qsd_payload(void) { if(sd_trial.writing) sd_trial.payloads++; }
 void qsd_cmd25(void) { if(sd_trial.mode) sd_trial.commands++; }
 void qsd_stopped(uint8_t ok) { if(sd_trial.mode && ok) sd_trial.stops++; }
 
@@ -120,6 +135,14 @@ void qsd_observe(script_sd_result_t result)
         return;
     if(s_writer.file.first_cluster)
         sd_trial.cluster = s_writer.file.first_cluster;
+    uint32_t current = s_writer.file.cluster;
+    if(current && (!sd_trial.clusters || sd_trial.chain[sd_trial.clusters - 1U] != current))
+    {
+        if(sd_trial.clusters == QSD_MAX_CLUSTERS)
+            sd_trial.invalid_chain = 1U;
+        else
+            sd_trial.chain[sd_trial.clusters++] = current;
+    }
     if(result == SCRIPT_SD_TIMEOUT)
         sd_trial.timed_out++;
     if(result == SCRIPT_SD_OK && s_writer.state == WRITER_IDLE && sd_trial.cluster)
@@ -128,16 +151,57 @@ void qsd_observe(script_sd_result_t result)
 
 static uint8_t qsd_pattern(const fat_file_entry_t *entry)
 {
-    static uint8_t bytes[822U];
-    if(entry->size != sizeof(bytes) || !fat_file_read_at(entry, 0U, bytes, sizeof(bytes)) ||
-       bytes[0] != 'B' || bytes[1] != 'M' || bytes[10] != 54U ||
-       bytes[18] != 16U || bytes[22] != 16U || bytes[28] != 24U)
+    static uint8_t bytes[512U];
+    uint8_t header[PHOTO_BMP_HEADER_SIZE];
+    fat_stream_t stream;
+    if(entry->size != QSD_BYTES || !fat_stream_open(&stream, entry, 0U) ||
+       photo_make_bmp_header(header, QSD_WIDTH, QSD_HEIGHT, 3U) != sizeof(header))
         return 0U;
-    for(unsigned i = 0; i < 256U; i++)
+    for(uint32_t offset = 0U; offset < QSD_BYTES; offset += sizeof(bytes))
     {
-        unsigned offset = 54U + 3U * i;
-        if(bytes[offset] || bytes[offset + 1U] || bytes[offset + 2U] != 255U)
+        uint32_t count = QSD_BYTES - offset;
+        if(count > sizeof(bytes))
+            count = sizeof(bytes);
+        if(!fat_stream_read(&stream, bytes, count))
             return 0U;
+        for(uint32_t i = 0U; i < count; ++i)
+        {
+            uint32_t pos = offset + i;
+            uint8_t expected = pos < sizeof(header) ? header[pos] : ((pos - sizeof(header)) % 3U == 2U ? 255U : 0U);
+            if(bytes[i] != expected)
+                return 0U;
+        }
+    }
+    return 1U;
+}
+
+/* Only release the exact chain observed while writing this test file. */
+static uint8_t qsd_chain_matches(void)
+{
+    uint32_t size = (uint32_t)fat32_sectors_per_cluster() * 512U;
+    if(!size || sd_trial.invalid_chain || sd_trial.clusters != (QSD_BYTES + size - 1U) / size ||
+       sd_trial.chain[0] != sd_trial.cluster || s_writer.file.committed != QSD_BYTES)
+        return 0U;
+    for(uint32_t i = 0U; i < sd_trial.clusters; ++i)
+    {
+        uint32_t next;
+        if(!fat_read_next_cluster(sd_trial.chain[i], &next) ||
+           (i + 1U == sd_trial.clusters ? next < FAT32_EOC : next != sd_trial.chain[i + 1U]))
+            return 0U;
+    }
+    return 1U;
+}
+
+static uint8_t qsd_discard(void)
+{
+    for(uint32_t i = 0U; i < sd_trial.clusters; ++i)
+    {
+        uint32_t next;
+        if(!same_media() || s_writer.file.first_cluster != sd_trial.chain[i] ||
+           fat_append_discard_step(&s_writer.file) != (i + 1U == sd_trial.clusters ? HK_OK : HK_PENDING) ||
+           !fat_read_next_cluster(sd_trial.chain[i], &next) || next)
+            return 0U;
+        sd_trial.released++;
     }
     return 1U;
 }
@@ -173,18 +237,17 @@ void qsd_command(unsigned mode)
     if(bmp == FILE_PATH_OK && sd_trial.owned && same_media() &&
        entry.cluster == sd_trial.cluster && entry.cluster == s_writer.file.first_cluster &&
        entry.cluster >= 2U && !entry.lfn_count && s_writer.file.slot.cluster &&
-       fat_read_next_cluster(entry.cluster, &next) && next >= FAT32_EOC && qsd_pattern(&entry))
+       qsd_chain_matches() && qsd_pattern(&entry))
     {
         sd_trial.published = 1U;
         sd_trial.owned = 0U;
-        if(fat_append_discard_step(&s_writer.file) == HK_OK)
-            sd_trial.cleanup = 1U;
+        sd_trial.cleanup = qsd_discard();
     }
     unsigned absent = file_path_find(QSD_FILE, &entry) == FILE_PATH_NOT_FOUND &&
                       file_path_find(QSD_TEMP, &entry) == FILE_PATH_NOT_FOUND;
     unsigned freed = sd_trial.cluster && fat_read_next_cluster(sd_trial.cluster, &next) && !next;
     printf("Q03SD OBS %u %lu %lu %lu %lu %lu %u %u %u %u %u %u %u %u %u SCAN %u %u %u %u %u %u %u GROUPS %u %u %u "
-           "TIMES_US %lu %lu %lu %lu\r\n",
+           "TIMES_US %lu %lu %lu %lu CHAIN %u %u %u %u\r\n",
            sd_trial.mode, (unsigned long)sd_trial.first, (unsigned long)sd_trial.last,
            (unsigned long)sd_trial.run, (unsigned long)sd_trial.publish, (unsigned long)sd_trial.fired,
            sd_trial.commands, sd_trial.payloads, sd_trial.stops, sd_trial.committed,
@@ -194,5 +257,7 @@ void qsd_command(unsigned mode)
            (unsigned)sd_trial.generation, (unsigned)sd_trial.groups, (unsigned)sd_trial.largest_group,
            (unsigned)sd_trial.longest_group_us,
            (unsigned long)sd_trial.elapsed[0], (unsigned long)sd_trial.elapsed[1],
-           (unsigned long)sd_trial.elapsed[2], (unsigned long)sd_trial.elapsed[3]);
+           (unsigned long)sd_trial.elapsed[2], (unsigned long)sd_trial.elapsed[3],
+           (unsigned)QSD_BYTES, (unsigned)sd_trial.clusters, (unsigned)sd_trial.released,
+           (unsigned)sd_trial.total_scans);
 }
