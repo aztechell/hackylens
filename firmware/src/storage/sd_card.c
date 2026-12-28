@@ -31,15 +31,6 @@ static uint64_t sd_phase_deadline(uint64_t start, uint64_t duration, uint64_t de
     return start + duration;
 }
 
-static uint8_t sd_block_deadline(uint64_t *deadline)
-{
-    uint64_t now = hal_time_us();
-    if(now >= UINT64_MAX - SD_BLOCK_TRANSFER_TIMEOUT_US)
-        return 0U;
-    *deadline = now + SD_BLOCK_TRANSFER_TIMEOUT_US;
-    return 1U;
-}
-
 static uint8_t sd_wait_ready(uint64_t operation_deadline)
 {
     uint64_t start = hal_time_us();
@@ -168,17 +159,21 @@ uint8_t sd_card_read_block_until(uint32_t lba, uint8_t *dst, uint64_t deadline)
     return result;
 }
 
-static uint8_t sd_write_payload(uint8_t token, const uint8_t *src)
+static uint8_t sd_write_payload(uint8_t token, const uint8_t *src, uint64_t operation_deadline)
 {
-    uint64_t deadline;
-    if(sd_spi_xfer(0xFF) < 0 || sd_spi_xfer(token) < 0 ||
-       !sd_block_deadline(&deadline) || !sd_spi_write_bytes(src, SD_BLOCK_SIZE, deadline) ||
-       sd_spi_xfer(0xFF) < 0 || sd_spi_xfer(0xFF) < 0)
+    if(sd_spi_xfer_until(0xFF, operation_deadline) < 0 ||
+       sd_spi_xfer_until(token, operation_deadline) < 0)
+        return 0xffU;
+    uint64_t start = hal_time_us();
+    uint64_t deadline = sd_phase_deadline(start, SD_BLOCK_TRANSFER_TIMEOUT_US, operation_deadline);
+    if(start >= deadline || !sd_spi_write_bytes(src, SD_BLOCK_SIZE, deadline) ||
+       sd_spi_xfer_until(0xFF, operation_deadline) < 0 ||
+       sd_spi_xfer_until(0xFF, operation_deadline) < 0)
         return 0xffU;
 
     for(uint8_t i = 0; i < 64; i++)
     {
-        int response = sd_spi_xfer(0xFF);
+        int response = sd_spi_xfer_until(0xFF, operation_deadline);
         if(response < 0)
             break;
         if(response != 0xffU)
@@ -187,10 +182,11 @@ static uint8_t sd_write_payload(uint8_t token, const uint8_t *src)
     return 0xffU;
 }
 
-static uint8_t sd_write_block_checked(uint32_t lba, const uint8_t *src, uint8_t verify)
+static uint8_t sd_write_block_checked(uint32_t lba, const uint8_t *src,
+                                      uint8_t verify, uint64_t deadline)
 {
     uint32_t arg = fat32_card_is_sdhc() ? lba : lba * SD_BLOCK_SIZE;
-    uint8_t r1 = sd_command(24, arg, 0x01, NULL, 0, 0, UINT64_MAX);
+    uint8_t r1 = sd_command(24, arg, 0x01, NULL, 0, 0, deadline);
     uint8_t response;
 
     if(r1 != 0x00)
@@ -199,7 +195,7 @@ static uint8_t sd_write_block_checked(uint32_t lba, const uint8_t *src, uint8_t 
         return 0;
     }
 
-    response = sd_write_payload(0xfeU, src);
+    response = sd_write_payload(0xfeU, src, deadline);
     if((response & 0x1FU) != 0x05)
     {
         sd_deselect();
@@ -207,13 +203,13 @@ static uint8_t sd_write_block_checked(uint32_t lba, const uint8_t *src, uint8_t 
         return 0;
     }
 
-    if(sd_wait_ready(UINT64_MAX))
+    if(sd_wait_ready(deadline))
     {
         sd_deselect();
         if(!verify)
             return 1;
         uint8_t *verify_sector = fat32_verify_scratch();
-        if(!sd_read_block_once(lba, verify_sector, UINT64_MAX))
+        if(!sd_read_block_once(lba, verify_sector, deadline))
         {
             printf("[SD] CMD24 verify read failed lba=%u\r\n", lba);
             return 0;
@@ -231,66 +227,95 @@ static uint8_t sd_write_block_checked(uint32_t lba, const uint8_t *src, uint8_t 
     return 0;
 }
 
-static uint8_t sd_write_block(uint32_t lba, const uint8_t *src, uint8_t verify)
+hk_result_t sd_card_write_block_until(uint32_t lba, const uint8_t *src,
+                                      uint8_t verify, uint64_t deadline)
 {
-    if(sd_write_block_checked(lba, src, verify))
-        return 1U;
-    uint8_t result = sd_retry_bus(UINT64_MAX) && sd_write_block_checked(lba, src, verify);
-    sd_spi_config(SD_RUN_CLK_HZ);
-    return result;
+    if(hal_time_us() >= deadline)
+        return HK_ERR_DEADLINE_EXCEEDED;
+    uint8_t success = sd_write_block_checked(lba, src, verify, deadline);
+    if(!success && hal_time_us() < deadline)
+    {
+        success = sd_retry_bus(deadline) && sd_write_block_checked(lba, src, verify, deadline);
+        sd_spi_config(SD_RUN_CLK_HZ);
+    }
+    if(hal_time_us() >= deadline)
+        return HK_ERR_DEADLINE_EXCEEDED;
+    return success ? HK_OK : HK_ERR_IO;
 }
 
 uint8_t sd_card_write_block(uint32_t lba, const uint8_t *src)
 {
-    return sd_write_block(lba, src, 1U);
+    return sd_card_write_block_until(lba, src, 1U, UINT64_MAX) == HK_OK;
 }
 
 uint8_t sd_card_write_block_fast(uint32_t lba, const uint8_t *src)
 {
-    return sd_write_block(lba, src, 0U);
+    return sd_card_write_block_until(lba, src, 0U, UINT64_MAX) == HK_OK;
 }
 
 uint8_t sd_card_write_run(uint32_t lba, uint16_t count,
                           sd_block_source_t source, void *context)
 {
+    return sd_card_write_run_until(lba, count, source, context, UINT64_MAX) == HK_OK;
+}
+
+static uint8_t sd_stop_write_run(void)
+{
+    /* The card is still in multi-block mode. Only the Stop Tran token and
+       busy polling may use this separate, bounded cleanup interval. */
+    const uint64_t end = sd_phase_deadline(hal_time_us(), SD_WRITE_TIMEOUT_US, UINT64_MAX);
+    return sd_wait_ready(end) && sd_spi_xfer_until(0xfdU, end) >= 0 &&
+           sd_spi_xfer_until(0xffU, end) >= 0 && sd_wait_ready(end);
+}
+
+hk_result_t sd_card_write_run_until(uint32_t lba, uint16_t count,
+                                    sd_block_source_t source, void *context, uint64_t deadline)
+{
     if(!source || !count || lba > UINT32_MAX - (count - 1U))
-        return 0U;
+        return HK_ERR_INVALID_ARGUMENT;
+    if(hal_time_us() >= deadline)
+        return HK_ERR_DEADLINE_EXCEEDED;
 
     if(count > 1U)
     {
         uint32_t arg = fat32_card_is_sdhc() ? lba : lba * SD_BLOCK_SIZE;
-        uint8_t response = sd_command(25U, arg, 0x01U, NULL, 0U, 0U, UINT64_MAX);
+        uint8_t response = sd_command(25U, arg, 0x01U, NULL, 0U, 0U, deadline);
         if(response == 0U)
         {
             uint16_t written = 0U;
-            while(written < count && sd_wait_ready(UINT64_MAX))
+            while(written < count && sd_wait_ready(deadline) && hal_time_us() < deadline)
             {
                 const uint8_t *data = source(context, written);
-                if(!data || (sd_write_payload(0xfcU, data) & 0x1fU) != 0x05U)
+                if(!data || hal_time_us() >= deadline ||
+                   (sd_write_payload(0xfcU, data, deadline) & 0x1fU) != 0x05U)
                     break;
                 written++;
             }
-            uint8_t ready = sd_wait_ready(UINT64_MAX);
-            /* SPI Stop Tran token for CMD25. */
-            ready = ready && sd_spi_xfer(0xfdU) >= 0 &&
-                sd_spi_xfer(0xffU) >= 0 && sd_wait_ready(UINT64_MAX);
+            uint8_t ready = sd_stop_write_run();
             sd_deselect();
+            if(hal_time_us() >= deadline)
+                return HK_ERR_DEADLINE_EXCEEDED;
             if(written == count && ready)
-                return 1U;
+                return HK_OK;
             printf("[SD] CMD25 incomplete lba=%u blocks=%u/%u\r\n", lba, written, count);
-            return 0U;
+            return HK_ERR_IO;
         }
         if(response != 0x04U) /* Fall back only on an explicit illegal-command response. */
-            return 0U;
+            return hal_time_us() >= deadline ? HK_ERR_DEADLINE_EXCEEDED : HK_ERR_IO;
     }
 
     for(uint16_t index = 0U; index < count; index++)
     {
+        if(hal_time_us() >= deadline)
+            return HK_ERR_DEADLINE_EXCEEDED;
         const uint8_t *data = source(context, index);
-        if(!data || !sd_card_write_block_fast(lba + index, data))
-            return 0U;
+        if(!data)
+            return hal_time_us() >= deadline ? HK_ERR_DEADLINE_EXCEEDED : HK_ERR_IO;
+        hk_result_t result = sd_card_write_block_until(lba + index, data, 0U, deadline);
+        if(result != HK_OK)
+            return result;
     }
-    return 1U;
+    return HK_OK;
 }
 
 uint8_t sd_card_init(void)

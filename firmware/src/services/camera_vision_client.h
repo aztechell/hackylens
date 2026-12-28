@@ -12,5 +12,8 @@ hk_result_t camera_vision_open_step(const void *owner, vision_source_t source,
 void camera_vision_close(const void *owner);
 hk_result_t camera_vision_submit(const void *owner, uint32_t lease_id);
 hk_result_t camera_vision_poll(const void *owner, vision_result_snapshot_t *snapshot);
+/* Preserve the earlier deadline supplied by the caller. A failed poll leaves the snapshot unchanged. */
+hk_result_t camera_vision_submit_until(const void *owner, uint32_t lease_id, hk_deadline_t deadline);
+hk_result_t camera_vision_poll_until(const void *owner, vision_result_snapshot_t *snapshot, hk_deadline_t deadline);
 
 #endif

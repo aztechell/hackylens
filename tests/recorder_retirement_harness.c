@@ -116,12 +116,13 @@ static void check_stop(uint64_t deadline, uint64_t ready_at, unsigned freeze, un
     assert(hk_recorder_retire(NULL, (hk_deadline_t){deadline}) == expected);
     assert(player_closes == 1U && recording_closes == 1U && irq_steps == 2U);
     assert(!s_audio.state && !s_audio.pcm && !s_stream.active && !s_stream.irq_registered);
-    assert(!audio_registers.cer && !audio_registers.ier);
+    assert(audio_registers.cer == (now < dma_done_at));
+    assert(audio_registers.ier == (now < dma_done_at));
     assert(!dma_registers.channel[AUDIO_DMA].intsignal_en);
     assert(codec_writes == (play ? 2U : 0U));
     assert(disable_calls == (ready_at > 100000U));
-    if(deadline <= 100050U)
-        assert(read_count <= 51U);
+    if(!frozen)
+        assert(read_count <= AUDIO_DMA_STOP_US + 1U);
     if(frozen)
         assert(now == 100000U && read_count <= AUDIO_DMA_STOP_POLL_LIMIT + 1U);
 }
@@ -131,6 +132,7 @@ int main(void)
     check_stop(100050U, 100000U, 0U, 0U, HK_OK);
     check_stop(100050U, 100025U, 0U, 1U, HK_OK);
     check_stop(100050U, 101000U, 0U, 1U, HK_ERR_DEADLINE_EXCEEDED);
+    check_stop(99999U, 100850U, 0U, 0U, HK_ERR_DEADLINE_EXCEEDED);
     check_stop(99999U, UINT64_MAX, 0U, 0U, HK_ERR_DEADLINE_EXCEEDED);
     check_stop(200000U, UINT64_MAX, 0U, 0U, HK_ERR_IO);
     check_stop(200000U, UINT64_MAX, 1U, 1U, HK_ERR_IO);

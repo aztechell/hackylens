@@ -11,6 +11,7 @@ typedef enum
     CAMERA_STREAM_WAITING,
     CAMERA_STREAM_CAPTURING,
     CAMERA_STREAM_PAUSED,
+    CAMERA_STREAM_RETIRING,
 } camera_stream_state_t;
 
 typedef struct
@@ -37,12 +38,14 @@ typedef struct
 } camera_stream_status_t;
 
 typedef void (*camera_stream_convert_start_hook_t)(void *context);
-/* A zero sequence indicates an aborted conversion. */
+/* Called after hardware completion. Zero indicates a discarded conversion. */
 typedef void (*camera_stream_convert_finish_hook_t)(uint32_t sequence,
                                                     void *context);
 
 uint8_t camera_stream_start(uint16_t width, uint16_t height, uint8_t burst, camera_input_format_t input_format);
 void camera_stream_stop(void);
+/* Poll from the owning loop. Returns zero while a stopped capture still owns the arena. */
+uint8_t camera_stream_poll_retirement(void);
 uint8_t camera_stream_has_leases(void);
 void camera_stream_pause(void);
 void camera_stream_resume(void);
@@ -52,6 +55,8 @@ void camera_stream_release(uint32_t lease_id);
 uint8_t camera_stream_have_frame(void);
 uint32_t camera_stream_frame_bytes(void);
 void camera_stream_status(camera_stream_status_t *status);
+/* Registration changes affect future conversions. Keep the context valid
+ * through the paired finish callback, including when the stream is stopped. */
 void camera_stream_set_convert_hooks(
     camera_stream_convert_start_hook_t start,
     camera_stream_convert_finish_hook_t finish,

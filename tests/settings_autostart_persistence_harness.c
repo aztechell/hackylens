@@ -165,14 +165,16 @@ uint8_t audio_service_available(void) { return 0U; }
 hk_result_t audio_service_set_volume(uint8_t percent) { (void)percent; return HK_OK; }
 static uint8_t s_connector_choice;
 static external_link_connector_t s_connector_routed;
+static hk_result_t s_link_config_result;
 uint8_t external_link_service_has_connector_choice(void) { return s_connector_choice; }
 hk_result_t external_link_service_set_connector(external_link_connector_t connector)
 {
     s_connector_routed = connector;
     return HK_OK;
 }
-void external_link_service_set_transport(external_link_transport_t transport) { (void)transport; }
-void external_link_service_set_uart_baud(uint32_t baud) { (void)baud; }
+hk_result_t external_link_service_set_config(external_link_transport_t transport,
+                                             external_link_uart_speed_t speed)
+{ (void)transport; (void)speed; return s_link_config_result; }
 void activity_note(void) {}
 void rgb_led_apply(void) {}
 void illum_led_apply(void) {}
@@ -514,7 +516,15 @@ static int test_connection(void)
     char value[24];
 
     CHECK(settings_external_link_connector() == EXTERNAL_LINK_CONNECTOR_DEFAULT);
-    CHECK(settings_app_page_definition(SETTINGS_PAGE_CONNECTION)->item_count == 3U);
+    const settings_menu_definition_t *definition = settings_app_page_definition(SETTINGS_PAGE_CONNECTION);
+    CHECK(definition->item_count == 3U);
+    const external_link_uart_speed_t saved_speed = settings_external_link_uart_speed();
+    s_link_config_result = HK_ERR_BUSY;
+    CHECK(!definition->write(definition->context, definition->items[0].id, EXTERNAL_LINK_I2C));
+    CHECK(!definition->write(definition->context, definition->items[2].id, EXTERNAL_LINK_UART_SPEED_9600));
+    CHECK(settings_external_link_transport() == EXTERNAL_LINK_UART);
+    CHECK(settings_external_link_uart_speed() == saved_speed);
+    s_link_config_result = HK_OK;
     s_connector_choice = 1U;
     settings_controller_reset(&state, settings_app_menu_definition());
     settings_press(&state, BUTTON_RIGHT);

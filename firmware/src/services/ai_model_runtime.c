@@ -75,11 +75,9 @@ static uint8_t contract_equal(const ai_model_kmodel_contract_t *left,
            left->input_bytes == right->input_bytes;
 }
 
-uint8_t ai_model_package_describe(ai_model_package_t *package,
-                                  const ai_model_descriptor_t *detector,
-                                  const char *name)
+uint8_t ai_model_package_name_valid(const char *name)
 {
-    if(!package || !detector || !name || !name[0])
+    if(!name || !name[0])
         return 0U;
     for(size_t i = 0U; name[i]; i++)
     {
@@ -88,6 +86,15 @@ uint8_t ai_model_package_describe(ai_model_package_t *package,
            !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_'))
             return 0U;
     }
+    return 1U;
+}
+
+uint8_t ai_model_package_describe(ai_model_package_t *package,
+                                  const ai_model_descriptor_t *detector,
+                                  const char *name)
+{
+    if(!package || !detector || !ai_model_package_name_valid(name))
+        return 0U;
     snprintf(package->directory, sizeof(package->directory), "/hackylens.kmodels/%s", name);
     snprintf(package->model, sizeof(package->model), "/hackylens.kmodels/%s/model.kmodel", name);
     snprintf(package->manifest, sizeof(package->manifest), "/hackylens.kmodels/%s/manifest.hkai", name);
@@ -168,6 +175,7 @@ static void clear_loaded_fields(ai_model_runtime_t *runtime)
     runtime->started_us = 0U;
     runtime->unload_requested_us = 0U;
     runtime->unload_deadline_us = 0U;
+    runtime->has_unload_deadline = 0U;
     runtime->completion_pending = 0U;
     runtime->state = AI_MODEL_STATE_UNLOADED;
 }
@@ -285,6 +293,7 @@ static ai_model_result_t finish_model_load(ai_model_runtime_t *runtime)
     }
 
     runtime->unload_deadline_us = 0U;
+    runtime->has_unload_deadline = 0U;
     runtime->state = AI_MODEL_STATE_READY;
     runtime->result = AI_MODEL_RESULT_OK;
     return runtime->result;
@@ -300,8 +309,10 @@ static ai_model_result_t begin_model_load(ai_model_runtime_t *runtime,
     if(!runtime)
         return AI_MODEL_RESULT_DESCRIPTOR;
     if(!descriptor_valid(descriptor))
-        return runtime->result = AI_MODEL_RESULT_DESCRIPTOR;
+        return AI_MODEL_RESULT_DESCRIPTOR;
     ai_model_runtime_tick(runtime);
+    if(runtime->state == AI_MODEL_STATE_FAULT)
+        return runtime->result;
     if(primary)
         while(slot < HAL_KPU_MODEL_SLOTS && g_models[slot])
             slot++;
@@ -309,7 +320,7 @@ static ai_model_result_t begin_model_load(ai_model_runtime_t *runtime,
        slot == HAL_KPU_MODEL_SLOTS || g_loading_model ||
        (primary ? (g_models[0] != primary || primary->state != AI_MODEL_STATE_READY) :
                   g_model_count != 0U))
-        return runtime->result = AI_MODEL_RESULT_BUSY;
+        return AI_MODEL_RESULT_BUSY;
 
     runtime->state = AI_MODEL_STATE_LOADING;
     runtime->descriptor = descriptor;
@@ -404,8 +415,15 @@ int ai_model_runtime_get_output(ai_model_runtime_t *runtime, uint32_t index,
 
 void ai_model_runtime_request_unload(ai_model_runtime_t *runtime)
 {
-    if(!owns_slot(runtime))
+    if(!owns_slot(runtime) || runtime->state == AI_MODEL_STATE_UNLOAD_PENDING)
         return;
+    if(runtime->state == AI_MODEL_STATE_FAULT)
+    {
+        /* A late completion may make an explicit retirement retry safe. */
+        if(!hal_kpu_slot_busy(runtime->slot))
+            (void)release_resources(runtime);
+        return;
+    }
     runtime->completion_pending = 0U;
     if(runtime->state == AI_MODEL_STATE_RUNNING)
     {
@@ -422,32 +440,41 @@ void ai_model_runtime_request_unload(ai_model_runtime_t *runtime)
 
 void ai_model_runtime_limit_unload(ai_model_runtime_t *runtime, uint64_t deadline_us)
 {
-    if(runtime && (!runtime->unload_deadline_us || deadline_us < runtime->unload_deadline_us))
+    if(deadline_us == UINT64_MAX)
+        deadline_us = 0U;
+    if(runtime && (!runtime->has_unload_deadline || deadline_us < runtime->unload_deadline_us))
+    {
         runtime->unload_deadline_us = deadline_us;
+        runtime->has_unload_deadline = 1U;
+    }
 }
 
 void ai_model_runtime_tick(ai_model_runtime_t *runtime)
 {
-    uint64_t timeout;
-    hal_kpu_stop_result_t stop_result;
-
     if(!runtime || runtime->state != AI_MODEL_STATE_UNLOAD_PENDING)
         return;
     if(!hal_kpu_slot_busy(runtime->slot))
     {
-        release_resources(runtime);
-        return;
+        if(release_resources(runtime))
+            return;
     }
-    timeout = runtime->descriptor && runtime->descriptor->unload_timeout_us ?
-              runtime->descriptor->unload_timeout_us : AI_MODEL_DEFAULT_UNLOAD_TIMEOUT_US;
-    if(hal_time_us() - runtime->unload_requested_us < timeout &&
-       (!runtime->unload_deadline_us || hal_time_us() < runtime->unload_deadline_us))
-        return;
-    stop_result = hal_kpu_stop_and_reset(runtime->slot);
-    if(stop_result == HAL_KPU_STOP_OK || stop_result == HAL_KPU_STOP_NOT_RUNNING)
+    else
     {
-        release_resources(runtime);
-        return;
+        const uint64_t timeout = runtime->descriptor && runtime->descriptor->unload_timeout_us ?
+                                 runtime->descriptor->unload_timeout_us : AI_MODEL_DEFAULT_UNLOAD_TIMEOUT_US;
+        const uint64_t now = hal_time_us();
+        /* A reset uses the time source for its safety waits. Keep the model
+           quarantined if we cannot establish a valid retirement clock. */
+        if(now != UINT64_MAX && now >= runtime->unload_requested_us)
+        {
+            if(now - runtime->unload_requested_us < timeout &&
+               (!runtime->has_unload_deadline || now < runtime->unload_deadline_us))
+                return;
+            hal_kpu_stop_result_t stop_result = hal_kpu_stop_and_reset(runtime->slot);
+            if((stop_result == HAL_KPU_STOP_OK || stop_result == HAL_KPU_STOP_NOT_RUNNING) &&
+               release_resources(runtime))
+                return;
+        }
     }
     runtime->state = AI_MODEL_STATE_FAULT;
     runtime->result = AI_MODEL_RESULT_STOP;

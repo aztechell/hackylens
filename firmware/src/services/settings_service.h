@@ -37,7 +37,6 @@ void settings_set_external_link_transport(external_link_transport_t transport);
 external_link_connector_t settings_external_link_connector(void);
 void settings_set_external_link_connector(external_link_connector_t connector);
 external_link_uart_speed_t settings_external_link_uart_speed(void);
-uint32_t settings_external_link_uart_baud(void);
 void settings_set_external_link_uart_speed(external_link_uart_speed_t speed);
 uint8_t settings_qr_decode_rate(void);
 void settings_set_qr_decode_rate(uint8_t rate);

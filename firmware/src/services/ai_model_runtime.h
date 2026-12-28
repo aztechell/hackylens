@@ -53,6 +53,7 @@ typedef struct
     volatile uint8_t completion_pending;
     uint8_t slot;
     uint8_t borrowed_model;
+    uint8_t has_unload_deadline;
     ai_model_result_t result;
 } ai_model_runtime_t;
 
@@ -67,6 +68,7 @@ typedef struct
     char labels[72];
 } ai_model_package_t;
 
+uint8_t ai_model_package_name_valid(const char *name);
 /* Builds a descriptor for a named package using the detector's tensor and
  * KModel contract. The package owns the paths for the lifetime of the model. */
 uint8_t ai_model_package_describe(ai_model_package_t *package,
@@ -89,7 +91,10 @@ uint8_t ai_model_runtime_run(ai_model_runtime_t *runtime, const uint8_t *input);
 uint8_t ai_model_runtime_take_completion(ai_model_runtime_t *runtime);
 int ai_model_runtime_get_output(ai_model_runtime_t *runtime, uint32_t index,
                                 const uint8_t **output, size_t *bytes);
+/* A repeated request leaves pending retirement and its deadline intact.
+ * A fault retains the slot until the HAL confirms it is idle and can unload it. */
 void ai_model_runtime_request_unload(ai_model_runtime_t *runtime);
+/* Limits retirement to the earliest supplied deadline. Zero means immediate. */
 void ai_model_runtime_limit_unload(ai_model_runtime_t *runtime, uint64_t deadline_us);
 void ai_model_runtime_tick(ai_model_runtime_t *runtime);
 uint8_t ai_model_runtime_loaded(const ai_model_runtime_t *runtime);

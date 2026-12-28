@@ -79,6 +79,11 @@ script_sd_result_t camera_data_save_begin(const void *owner, uint32_t lease,
 
 script_sd_result_t camera_data_save_step(const void *owner)
 {
+    return camera_data_save_step_until(owner, (hk_deadline_t){UINT64_MAX});
+}
+
+script_sd_result_t camera_data_save_step_until(const void *owner, hk_deadline_t deadline)
+{
     if(!owner || s_save.owner != owner || !s_save.writing)
         return SCRIPT_SD_BUSY;
     camera_preview_frame_t frame;
@@ -98,7 +103,7 @@ script_sd_result_t camera_data_save_step(const void *owner)
     uint32_t total = photo_encode_begin(&encoder, &source);
     if(s_save.offset == total)
     {
-        script_sd_result_t result = script_sd_finish(&s_save);
+        script_sd_result_t result = script_sd_finish_until(&s_save, deadline);
         if(result != SCRIPT_SD_PENDING)
             s_save.owner = NULL;
         return result;
@@ -106,8 +111,8 @@ script_sd_result_t camera_data_save_step(const void *owner)
     uint8_t sector[SD_BLOCK_SIZE];
     photo_run_t run = {&encoder, sector, total};
     size_t written;
-    script_sd_result_t result = script_sd_write_run(&s_save, total - s_save.offset,
-                                                    encode_sector, &run, &written);
+    script_sd_result_t result = script_sd_write_run_until(&s_save, total - s_save.offset,
+                                                          encode_sector, &run, &written, deadline);
     if(result != SCRIPT_SD_OK && result != SCRIPT_SD_PENDING)
     {
         s_save.owner = NULL;

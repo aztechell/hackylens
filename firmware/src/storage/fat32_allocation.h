@@ -12,6 +12,8 @@ typedef struct
 
 /* Examine one FAT sector per call. Reset the search before each allocation. */
 hk_result_t fat_find_free_step(fat_cluster_search_t *search, uint32_t *cluster_out);
+hk_result_t fat_find_free_step_until(fat_cluster_search_t *search, uint32_t *cluster_out,
+                                     uint64_t deadline_us);
 uint32_t fat_cluster_lba(uint32_t cluster);
 uint32_t fat_next_cluster(uint32_t cluster);
 uint8_t fat_read_next_cluster(uint32_t cluster, uint32_t *next);

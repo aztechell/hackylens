@@ -32,6 +32,7 @@ hk_result_t audio_service_begin(hk_audio_owner_t owner, hk_audio_direction_t dir
                                 volatile uint8_t *pcm, size_t size);
 hk_result_t audio_service_poll(hk_audio_owner_t owner);
 hk_result_t audio_service_cancel(hk_audio_owner_t owner);
+hk_result_t audio_service_cancel_until(hk_audio_owner_t owner, hk_deadline_t deadline);
 
 /* Playback submits mono PCM before polling. Capture takes completed blocks.
  * HK_PENDING from push/take means the caller can retry after servicing SD.

@@ -1,9 +1,11 @@
 #include "camera_vision_client.h"
 
 #include <stddef.h>
+#include <string.h>
 #include <hackylens/capability/time.h>
 
 #include "hk_config.h"
+#include "ai_model_runtime.h"
 #include "camera_client.h"
 #include "vision_result_service.h"
 #if HK_ENABLE_FACE_DETECTOR
@@ -37,6 +39,7 @@ static struct
     const camera_detector_t *detector;
     vision_source_t source;
     camera_vision_state_t state;
+    char package[AI_MODEL_PACKAGE_NAME_MAX + 1U];
     uint32_t sequence;
     uint16_t width;
     uint16_t height;
@@ -106,12 +109,18 @@ hk_result_t camera_vision_open_step(const void *owner, vision_source_t source,
     const camera_detector_t *detector = find_detector(source);
     if(!detector)
         return HK_ERR_FEATURE_UNAVAILABLE;
+    const char *requested = package ? package : "";
     if(s_vision.owner && (s_vision.owner != owner || s_vision.source != source ||
-                         s_vision.state != CAMERA_VISION_LOADING))
+                         s_vision.state != CAMERA_VISION_LOADING ||
+                         strcmp(s_vision.package, requested) != 0))
         return HK_ERR_BUSY;
-    ai_model_result_t result = detector->load_step(package);
+    if(requested[0] && !ai_model_package_name_valid(requested))
+        return HK_ERR_INVALID_ARGUMENT;
+    ai_model_result_t result = detector->load_step(requested);
     if(result == AI_MODEL_RESULT_PENDING || result == AI_MODEL_RESULT_OK)
     {
+        if(!s_vision.owner)
+            memcpy(s_vision.package, requested, strlen(requested) + 1U);
         s_vision.owner = owner;
         s_vision.detector = detector;
         s_vision.source = source;
@@ -140,7 +149,14 @@ void camera_vision_close(const void *owner)
     s_vision.detector = NULL;
 }
 
-hk_result_t camera_vision_submit(const void *owner, uint32_t lease_id)
+static hk_result_t vision_deadline_status(hk_deadline_t deadline)
+{
+    uint64_t now;
+    hk_result_t result = hk_time_now_us(hk_time_service(), &now);
+    return result == HK_OK && now >= deadline.at_us ? HK_ERR_DEADLINE_EXCEEDED : result;
+}
+
+hk_result_t camera_vision_submit_until(const void *owner, uint32_t lease_id, hk_deadline_t deadline)
 {
     if(!owner || s_vision.owner != owner)
         return HK_ERR_INVALID_STATE;
@@ -150,38 +166,58 @@ hk_result_t camera_vision_submit(const void *owner, uint32_t lease_id)
     hk_result_t result = camera_client_get(owner, lease_id, &frame);
     if(result != HK_OK)
         return result;
+    hk_deadline_t inference_deadline;
     result = hk_time_deadline_after_us(hk_time_service(),
-                                      CAMERA_VISION_INFERENCE_TIMEOUT_US, &s_vision.deadline);
+                                      CAMERA_VISION_INFERENCE_TIMEOUT_US, &inference_deadline);
+    if(result != HK_OK)
+        return result;
+    if(deadline.at_us < inference_deadline.at_us)
+        inference_deadline = deadline;
+    result = vision_deadline_status(inference_deadline);
     if(result != HK_OK)
         return result;
     result = s_vision.detector->submit(&frame);
     if(result == HK_OK)
     {
         s_vision.state = CAMERA_VISION_RUNNING;
+        s_vision.deadline = inference_deadline;
         s_vision.sequence = frame.sequence;
         s_vision.width = frame.width;
         s_vision.height = frame.height;
         s_vision.rotate = frame.rotate;
+        result = vision_deadline_status(inference_deadline);
+        if(result != HK_OK)
+            camera_vision_close(owner);
     }
     return result;
 }
 
-hk_result_t camera_vision_poll(const void *owner, vision_result_snapshot_t *snapshot)
+hk_result_t camera_vision_submit(const void *owner, uint32_t lease_id)
+{
+    return camera_vision_submit_until(owner, lease_id, (hk_deadline_t){UINT64_MAX});
+}
+
+hk_result_t camera_vision_poll_until(const void *owner, vision_result_snapshot_t *snapshot, hk_deadline_t deadline)
 {
     if(!snapshot)
         return HK_ERR_INVALID_ARGUMENT;
     if(!owner || s_vision.owner != owner || s_vision.state != CAMERA_VISION_RUNNING)
         return HK_ERR_INVALID_STATE;
-    hk_result_t result = s_vision.detector->poll();
-    if(result == HK_PENDING)
+    if(s_vision.deadline.at_us < deadline.at_us)
+        deadline = s_vision.deadline;
+    hk_result_t result = vision_deadline_status(deadline);
+    if(result == HK_OK)
     {
-        uint64_t now;
-        result = hk_time_now_us(hk_time_service(), &now);
-        if(result == HK_OK && now < s_vision.deadline.at_us)
-            return HK_PENDING;
-        if(result == HK_OK)
-            result = HK_ERR_DEADLINE_EXCEEDED;
+        result = s_vision.detector->poll();
+        if(result == HK_PENDING || result == HK_OK)
+        {
+            hk_result_t time_result = vision_deadline_status(deadline);
+            if(time_result != HK_OK)
+                result = time_result;
+        }
     }
+    if(result == HK_PENDING)
+        return HK_PENDING;
     if(result != HK_OK)
     {
         camera_vision_close(owner);
@@ -196,4 +232,9 @@ hk_result_t camera_vision_poll(const void *owner, vision_result_snapshot_t *snap
     s_vision.detector->collect(snapshot);
     s_vision.state = CAMERA_VISION_READY;
     return HK_OK;
+}
+
+hk_result_t camera_vision_poll(const void *owner, vision_result_snapshot_t *snapshot)
+{
+    return camera_vision_poll_until(owner, snapshot, (hk_deadline_t){UINT64_MAX});
 }

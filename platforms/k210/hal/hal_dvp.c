@@ -61,7 +61,6 @@ void hal_dvp_set_display_addr(uint32_t display_addr)
 void hal_dvp_set_ai_rgb888(uint32_t red_addr, uint32_t green_addr, uint32_t blue_addr)
 {
     dvp_set_ai_addr(red_addr, green_addr, blue_addr);
-    dvp_set_output_enable(DVP_OUTPUT_AI, 1);
 }
 
 void hal_dvp_output_display(uint8_t enabled)

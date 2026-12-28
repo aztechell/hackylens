@@ -74,6 +74,17 @@ hk_result_t audio_service_cancel(hk_audio_owner_t owner)
 #endif
 }
 
+hk_result_t audio_service_cancel_until(hk_audio_owner_t owner, hk_deadline_t deadline)
+{
+#if HK_BOARD_AUDIO_ES8374
+    return audio_cancel_owner(owner, &deadline);
+#else
+    (void)owner;
+    (void)deadline;
+    return HK_OK;
+#endif
+}
+
 #if HK_BOARD_AUDIO_ES8374
 hk_result_t audio_stream_begin(hk_audio_owner_t owner, hk_audio_direction_t direction)
 {
@@ -130,7 +141,7 @@ void audio_stream_cancel(hk_audio_owner_t owner)
 
 hk_result_t audio_stream_cancel_until(hk_audio_owner_t owner, hk_deadline_t deadline)
 {
-    return audio_cancel_owner(owner, &deadline);
+    return audio_service_cancel_until(owner, deadline);
 }
 
 #endif

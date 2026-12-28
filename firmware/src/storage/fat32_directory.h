@@ -2,11 +2,14 @@
 #define HK_FAT32_DIRECTORY_H
 
 #include <stdint.h>
+#include <hackylens/capability/common.h>
 
 #include "fat32_types.h"
 
 uint8_t fat_dir_find_slots(uint32_t dir_cluster, uint8_t needed, fat_dir_slot_t *slot);
 uint8_t fat_dir_write_slots(const fat_dir_slot_t *slot, const uint8_t *entries, uint8_t count);
+hk_result_t fat_dir_write_slots_until(const fat_dir_slot_t *slot, const uint8_t *entries,
+                                       uint8_t count, hk_deadline_t deadline);
 uint8_t fat_dir_mark_deleted(uint32_t dir_cluster, uint32_t entry_ordinal, uint8_t lfn_count);
 void fat_make_short_name(uint8_t out[11], const char *base, const char *ext);
 uint8_t fat_lfn_checksum(const uint8_t short_name[11]);

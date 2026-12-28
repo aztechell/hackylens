@@ -49,6 +49,7 @@ typedef enum
     SCHEDULE_RPC_EXPIRY_BEFORE_DISPATCH,
     SCHEDULE_RPC_CLOCK_FAIL_BEFORE_DISPATCH,
     SCHEDULE_DELAYED_FIRST_DISPATCH,
+    SCHEDULE_UART_CLOCK_FAIL_WHILE_PENDING,
 } test_schedule_t;
 
 static uint64_t g_now_us;
@@ -73,6 +74,8 @@ static uint32_t g_overlay_present_calls;
 static uint32_t g_overlay_release_calls;
 static uint32_t g_overlay_acquired_run_id;
 static uint32_t g_overlay_released_run_id;
+static uint32_t g_display_width;
+static uint32_t g_display_height;
 static size_t g_overlay_command_count;
 static size_t g_overlay_text_length;
 static test_display_command_t
@@ -86,6 +89,10 @@ static uint32_t g_retired_light_mask;
 static uint64_t g_light_cleanup_deadline;
 static uint64_t g_display_cleanup_deadline;
 static uint64_t g_external_cleanup_deadline;
+static uint64_t g_external_operation_deadline;
+static uint64_t g_display_operation_deadline;
+static uint32_t g_external_cancel_calls;
+static uint8_t g_external_cancel_pending;
 static hk_result_t g_external_claim_result;
 static hk_result_t g_external_retire_result;
 static uint8_t g_deadline_mismatch;
@@ -111,6 +118,7 @@ static uint64_t g_external_requested_features;
 static volatile uint8_t *g_audio_pcm;
 static size_t g_audio_size;
 static uint64_t g_audio_complete_at;
+static uint64_t g_audio_cancel_deadline;
 static hk_result_t g_acceleration_status;
 static uint8_t g_accelerometer_present;
 
@@ -156,9 +164,11 @@ hk_result_t audio_service_begin(hk_audio_owner_t owner, hk_audio_direction_t dir
     return HK_PENDING;
 }
 
-hk_result_t audio_service_cancel(hk_audio_owner_t owner)
+hk_result_t audio_service_cancel_until(hk_audio_owner_t owner, hk_deadline_t deadline)
 {
     assert(owner == HK_AUDIO_OWNER_PYTHON);
+    if(g_audio_pcm)
+        g_audio_cancel_deadline = deadline.at_us;
     g_audio_pcm = NULL;
     return HK_OK;
 }
@@ -184,12 +194,17 @@ static void reset_run(void)
     g_retired_light_mask = 0U;
     g_light_cleanup_deadline = 0U;
     g_display_cleanup_deadline = 0U;
+    g_external_operation_deadline = 0U;
+    g_display_operation_deadline = 0U;
+    g_external_cancel_calls = 0U;
+    g_external_cancel_pending = 0U;
     g_deadline_mismatch = 0U;
     g_sleep_calls = 0U;
     g_interrupt_poll = 0U;
     g_interrupt_on_poll = 0U;
     g_run_stop_requested = 0U;
     g_run_deadline_us = 0U;
+    g_audio_cancel_deadline = 0U;
     g_clock_fault = 0U;
     g_vm_hook_calls = 0U;
     g_unwind_before_ack = 0U;
@@ -205,6 +220,8 @@ static void reset_run(void)
     g_overlay_release_calls = 0U;
     g_overlay_acquired_run_id = 0U;
     g_overlay_released_run_id = 0U;
+    g_display_width = 320U;
+    g_display_height = 240U;
     g_overlay_command_count = 0U;
     g_overlay_text_length = 0U;
     memset(g_overlay_commands, 0, sizeof(g_overlay_commands));
@@ -401,6 +418,60 @@ static void test_led_publishes_earliest_deadline(void)
                  micropython_capability_bridge_test_cancel_acknowledged() &&
                  g_vm_hook_calls == 1U && !g_unwind_before_ack,
                  "Run expiry must retire the LED request before unwinding the VM");
+}
+
+static void test_provider_deadlines_include_queue_time(void)
+{
+    const uint8_t byte = 0x42U;
+    const uint32_t i2c_address[6] = {0x50U};
+    reset_run();
+    g_schedule = SCHEDULE_DELAYED_FIRST_DISPATCH;
+    require_true(call_binding(MICROPYTHON_BINDING_OP_UART_WRITE, NULL, &byte, 1U) == MICROPYTHON_BINDING_OK &&
+                 g_external_operation_deadline == 508334U, "UART must inherit the original RPC deadline");
+
+    reset_run();
+    g_schedule = SCHEDULE_DELAYED_FIRST_DISPATCH;
+    require_true(call_binding(MICROPYTHON_BINDING_OP_I2C_WRITE, i2c_address, &byte, 1U) == MICROPYTHON_BINDING_OK &&
+                 g_external_operation_deadline == 500000U, "I2C must honor the earlier RPC deadline");
+
+    reset_run();
+    g_run_deadline_us = 350000U;
+    require_true(call_binding(MICROPYTHON_BINDING_OP_I2C_WRITE, i2c_address, &byte, 1U) == MICROPYTHON_BINDING_OK &&
+                 g_external_operation_deadline == 250000U, "I2C must retain its shorter wire deadline");
+
+    reset_run();
+    g_schedule = SCHEDULE_DELAYED_FIRST_DISPATCH;
+    require_true(call_binding(MICROPYTHON_BINDING_OP_DISPLAY_PRESENT, NULL, NULL, 0U) == MICROPYTHON_BINDING_OK &&
+                 g_display_operation_deadline == 500000U, "Display must inherit the original RPC deadline");
+
+    reset_run();
+    g_run_deadline_us = 120000U;
+    require_true(call_binding(MICROPYTHON_BINDING_OP_UART_WRITE, NULL, &byte, 1U) == MICROPYTHON_BINDING_OK &&
+                 g_external_operation_deadline == 120000U, "UART must honor an earlier run deadline");
+
+    reset_run();
+    g_run_deadline_us = 120000U;
+    require_true(call_binding(MICROPYTHON_BINDING_OP_I2C_WRITE, i2c_address, &byte, 1U) == MICROPYTHON_BINDING_OK &&
+                 g_external_operation_deadline == 120000U, "I2C must honor an earlier run deadline");
+
+    reset_run();
+    g_run_deadline_us = 120000U;
+    require_true(call_binding(MICROPYTHON_BINDING_OP_DISPLAY_PRESENT, NULL, NULL, 0U) == MICROPYTHON_BINDING_OK &&
+                 g_display_operation_deadline == 120000U, "Display must honor an earlier run deadline");
+}
+
+static void test_uart_clock_failure_keeps_retiring_the_request(void)
+{
+    static const uint8_t bytes[] = {'A', 'B', 'C', 'D'};
+    reset_run();
+    g_schedule = SCHEDULE_UART_CLOCK_FAIL_WHILE_PENDING;
+    g_uart_budget = 1U;
+    g_external_cancel_pending = 1U;
+    require_true(call_binding(MICROPYTHON_BINDING_OP_UART_WRITE, NULL, bytes, sizeof(bytes)) ==
+                 MICROPYTHON_BINDING_ERROR_IO, "retirement must preserve the originating clock error");
+    require_true(g_uart_length == 1U && g_uart_bytes[0] == 'A' && g_external_cancel_calls == 2U &&
+                 micropython_capability_bridge_test_cancel_acknowledged(),
+                 "recovering clock must not resume an operation under retirement");
 }
 
 static void test_uart_timeout_prevents_late_completion(void)
@@ -630,6 +701,48 @@ static void test_display_cancel_preserves_stage_for_retry(void)
                  "retry must publish the same staged frame");
 }
 
+static void test_display_uses_provider_geometry(void)
+{
+    static const uint8_t text[] = {'X'};
+    uint32_t label[6] = {299U, 259U, 0xFFFFU, 0U};
+    uint32_t rect[6] = {299U, 259U, 1U, 1U, 0xFFFFU, 1U};
+    uint32_t background[6] = {0x1122U};
+    uint8_t record[] = {43U, 1U, 3U, 1U, 1U, 0U, 1U, 0U, 0xFFU, 0xFFU};
+
+    reset_run();
+    g_display_width = 300U;
+    g_display_height = 260U;
+    require_true(call_binding(MICROPYTHON_BINDING_OP_DISPLAY_RECT,
+                              rect, NULL, 0U) == MICROPYTHON_BINDING_OK,
+                 "the provider's last pixel must accept a rectangle");
+    rect[0] = 300U;
+    require_true(call_binding(MICROPYTHON_BINDING_OP_DISPLAY_RECT,
+                              rect, NULL, 0U) == MICROPYTHON_BINDING_ERROR_INVALID_ARGUMENT,
+                 "a rectangle outside the provider width must fail");
+    require_true(call_binding(MICROPYTHON_BINDING_OP_DISPLAY_TEXT,
+                              label, text, sizeof(text)) == MICROPYTHON_BINDING_OK,
+                 "text must accept an origin on the provider's last pixel");
+    require_true(call_binding(MICROPYTHON_BINDING_OP_DISPLAY_RECTS,
+                              NULL, record, sizeof(record)) == MICROPYTHON_BINDING_OK,
+                 "packed rectangles must use the provider's geometry");
+    record[0] = 44U;
+    require_true(call_binding(MICROPYTHON_BINDING_OP_DISPLAY_RECTS,
+                              NULL, record, sizeof(record)) == MICROPYTHON_BINDING_ERROR_INVALID_ARGUMENT &&
+                 call_binding(MICROPYTHON_BINDING_OP_DISPLAY_FRAME,
+                              background, record, sizeof(record)) == MICROPYTHON_BINDING_ERROR_INVALID_ARGUMENT &&
+                 g_overlay_present_calls == 0U,
+                 "out-of-bounds batches must preserve the staged frame");
+    require_true(call_binding(MICROPYTHON_BINDING_OP_DISPLAY_PRESENT,
+                              NULL, NULL, 0U) == MICROPYTHON_BINDING_OK &&
+                 g_overlay_command_count == 4U && g_overlay_commands[1].width == 1U,
+                 "text background must clip to the provider width");
+    record[0] = 43U;
+    require_true(call_binding(MICROPYTHON_BINDING_OP_DISPLAY_FRAME,
+                              background, record, sizeof(record)) == MICROPYTHON_BINDING_OK &&
+                 g_overlay_command_count == 2U && g_overlay_commands[1].y == 259U,
+                 "a combined frame must accept the provider's last row");
+}
+
 static void test_display_rects_rolls_back_invalid_batch(void)
 {
     uint32_t none[6] = {0U};
@@ -644,6 +757,8 @@ static void test_display_rects_rolls_back_invalid_batch(void)
                               none, records, sizeof(records)) ==
                      MICROPYTHON_BINDING_ERROR_INVALID_ARGUMENT,
                  "a zero-width rectangle must fail the entire call");
+    require_true(g_overlay_begin_calls == 0U,
+                 "an invalid batch must leave the display workspace unclaimed");
     records[14] = 2U;
     require_true(call_binding(MICROPYTHON_BINDING_OP_DISPLAY_RECTS,
                               none, records, sizeof(records)) == MICROPYTHON_BINDING_OK &&
@@ -830,6 +945,7 @@ static void test_audio_record_and_stop(void)
 
     reset_run();
     g_interrupt_on_poll = 2U;
+    g_run_deadline_us = 125000U;
     samples[0] = 42U;
     require_true(micropython_binding_call(
         MICROPYTHON_BINDING_OP_AUDIO_RECORD, arguments, NULL, 0U,
@@ -838,6 +954,17 @@ static void test_audio_record_and_stop(void)
     require_true(!g_audio_pcm && !g_unwind_before_ack && g_vm_hook_calls == 1U &&
                  length == 0U && samples[0] == 42U,
                  "STOP must retire audio before the VM unwinds");
+    require_true(g_audio_cancel_deadline == g_run_deadline_us,
+                 "audio cancellation must preserve the earlier run deadline");
+
+    reset_run();
+    g_run_deadline_us = 125000U;
+    require_true(micropython_binding_call(
+        MICROPYTHON_BINDING_OP_AUDIO_RECORD, arguments, NULL, 0U,
+        samples, sizeof(samples), &length) == MICROPYTHON_BINDING_ERROR_NOT_ACTIVE,
+        "run expiry must cancel a pending audio request");
+    require_true(!g_audio_pcm && g_audio_cancel_deadline == g_run_deadline_us && length == 0U,
+                 "expired audio must retire with the original run deadline and no result bytes");
 }
 
 static void test_accelerometer_binding(void)
@@ -940,6 +1067,8 @@ int main(int argc, char **argv)
     test_runtime_interrupt_blocks_queued_dispatch();
     test_expired_or_invalid_rpc_blocks_dispatch();
     test_led_publishes_earliest_deadline();
+    test_provider_deadlines_include_queue_time();
+    test_uart_clock_failure_keeps_retiring_the_request();
     test_uart_timeout_prevents_late_completion();
     test_cleanup_is_idempotent();
     test_uart_completion_waits_for_transmitter_drain();
@@ -947,6 +1076,7 @@ int main(int argc, char **argv)
     test_unsupported_display_and_external_operations();
     test_display_stages_until_present();
     test_display_cancel_preserves_stage_for_retry();
+    test_display_uses_provider_geometry();
     test_display_rects_rolls_back_invalid_batch();
     test_combined_display_frame();
     test_display_limit_clear_recovery_and_cleanup();
@@ -956,7 +1086,7 @@ int main(int argc, char **argv)
     test_audio_record_and_stop();
     test_accelerometer_binding();
     test_vision_binding();
-    puts("MICROPYTHON_BINDINGS_OK cases=20");
+    puts("MICROPYTHON_BINDINGS_OK cases=22");
     return 0;
 }
 
@@ -1000,7 +1130,7 @@ hk_result_t hk_display_get_info(const hk_display_t *handle, hk_display_info_t *i
 {
     if(!handle || !info)
         return HK_ERR_INVALID_ARGUMENT;
-    *info = (hk_display_info_t){.width = 320U, .height = 240U};
+    *info = (hk_display_info_t){.width = g_display_width, .height = g_display_height};
     return HK_OK;
 }
 hk_result_t hk_display_open(const hk_display_service_t *service,
@@ -1100,7 +1230,7 @@ hk_result_t hk_display_overlay_present(
     hk_deadline_t deadline, const hk_cancel_t *cancel, uint8_t *has_commands)
 {
     (void)handle;
-    (void)deadline;
+    g_display_operation_deadline = deadline.at_us;
     if(cancel && cancel->probe && cancel->probe(cancel->context))
         return HK_ERR_CANCELLED;
     g_overlay_present_calls++;
@@ -1251,7 +1381,7 @@ hk_result_t hk_external_link_uart_write_begin(
     const hk_buffer_view_t *tx, hk_deadline_t deadline,
     const hk_cancel_t *cancel, hk_external_link_op_t *operation)
 {
-    (void)deadline;
+    g_external_operation_deadline = deadline.at_us;
     (void)cancel;
     if(!handle || !tx || !operation)
         return HK_ERR_INVALID_ARGUMENT;
@@ -1285,7 +1415,7 @@ hk_result_t hk_external_link_i2c_transfer_begin(
     hk_external_link_op_t *operation)
 {
     (void)handle;
-    (void)deadline;
+    g_external_operation_deadline = deadline.at_us;
     (void)cancel;
     if(!transfer || !operation)
         return HK_ERR_INVALID_ARGUMENT;
@@ -1375,6 +1505,13 @@ hk_result_t hk_external_link_cancel(
 {
     (void)handle;
     (void)operation;
+    g_external_cancel_calls++;
+    if(g_external_cancel_pending)
+    {
+        g_external_cancel_pending = 0U;
+        external_progress(progress);
+        return HK_PENDING;
+    }
     g_external_operation_active = 0U;
     external_progress(progress);
     progress->terminal_result = HK_ERR_CANCELLED;
@@ -1423,6 +1560,15 @@ static void test_sleep_ms(uint32_t duration_ms)
         g_clock_fault = 1U;
     if(g_sleep_calls == 1U && g_schedule == SCHEDULE_DELAYED_FIRST_DISPATCH)
         g_now_us += 300000ULL;
+    if(g_sleep_calls == 1U && g_schedule == SCHEDULE_UART_CLOCK_FAIL_WHILE_PENDING)
+    {
+        micropython_capability_bridge_tick();
+        g_clock_fault = 1U;
+        micropython_capability_bridge_tick();
+        g_clock_fault = 0U;
+        micropython_capability_bridge_tick();
+        return;
+    }
     if(g_schedule == SCHEDULE_TIMEOUT_BEFORE_TICK && g_sleep_calls == 1U)
     {
         g_now_us += 600000ULL;
@@ -1432,6 +1578,7 @@ static void test_sleep_ms(uint32_t duration_ms)
     {
         micropython_capability_bridge_tick();
         g_now_us += 4000000ULL;
+        micropython_capability_bridge_tick();
         return;
     }
     if(g_schedule == SCHEDULE_UART_DRAIN)

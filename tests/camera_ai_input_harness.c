@@ -18,12 +18,47 @@ camera_input_format_t camera_sensor_input_format(void)
 void *hk_shared_buffer_uncached(void *pointer) { return pointer; }
 void hal_dvp_output_ai(uint8_t enabled) { ai_enabled = enabled; }
 void hal_dvp_set_ai_rgb888(uint32_t r, uint32_t g, uint32_t b)
-{ assert(g - r == 76800 && b - g == 76800); ai_enabled = 1; }
+{ assert(g - r == 76800 && b - g == 76800 && !ai_enabled); }
 void camera_stream_set_convert_hooks(camera_stream_convert_start_hook_t start,
     camera_stream_convert_finish_hook_t finish, void *context)
 { start_hook = start; finish_hook = finish; hook_context = context; }
 void camera_stream_clear_convert_hooks(void *context)
-{ assert(context == &owner); start_hook = NULL; finish_hook = NULL; }
+{ assert(!start_hook || context == hook_context); start_hook = NULL; finish_hook = NULL; }
+
+#if !CAMERA_PREVIEW_ROTATE
+static void direct_input_retires_at_hardware_finish(void)
+{
+    uint8_t *input = camera_ai_input_acquire(&owner, 320, 240, 230400);
+    uint32_t sequence = 99;
+    assert(input && camera_ai_input_attach(&owner));
+
+    start_hook(hook_context);
+    assert(ai_enabled);
+    camera_ai_input_cancel(&owner);
+    camera_ai_input_arm(&owner);
+    assert(ai_enabled && !camera_ai_input_take(&owner, &sequence));
+    finish_hook(16, hook_context);
+    assert(!ai_enabled && !camera_ai_input_take(&owner, &sequence) && sequence == 99);
+
+    start_hook(hook_context);
+    assert(ai_enabled);
+    camera_stream_convert_finish_hook_t pending_finish = finish_hook;
+    void *pending_context = hook_context;
+    input[80] = 42;
+    camera_ai_input_release(&owner);
+    assert(!start_hook && !finish_hook && ai_enabled);
+    assert(!camera_ai_input_data(&owner));
+    assert(!camera_ai_input_acquire(&owner, 320, 240, 230400));
+    assert(!camera_ai_input_acquire(&other, 320, 240, 230400));
+    assert(input[80] == 42);
+
+    pending_finish(0, pending_context);
+    assert(!ai_enabled);
+    assert(camera_ai_input_acquire(&other, 320, 240, 230400) == input);
+    assert(input[80] == 0 && !camera_ai_input_take(&other, &sequence));
+    camera_ai_input_release(&other);
+}
+#endif
 
 int main(void)
 {
@@ -83,6 +118,9 @@ int main(void)
     assert(!camera_ai_input_submit_preview(&owner, &preview));
     assert(input[76880] == 255 && !start_hook && !finish_hook && !ai_enabled);
     camera_ai_input_release(&owner);
+#if !CAMERA_PREVIEW_ROTATE
+    direct_input_retires_at_hardware_finish();
+#endif
     puts("CAMERA_AI_INPUT_OK");
     return 0;
 }

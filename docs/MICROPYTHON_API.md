@@ -84,8 +84,9 @@ through `0xffff`.
 `display_clear()`, `display_text()`, and `display_rect()` only stage a bounded
 frame; the panel is updated by `display_present()`. `display_clear()` starts a
 fresh staged frame, while a successful present replaces the previous Python
-overlay. Coordinates must start on screen; rectangles and text are clipped at
-the right and bottom edges. Invalid dimensions, oversized text, and a command
+overlay. Coordinates must start within `display_size()`. Rectangle widths and
+heights accept values from 1 to 65535. Rectangles and text are clipped at the
+right and bottom edges. Invalid dimensions, oversized text, and a command
 or text buffer overflow raise `ValueError`. An unsupported overlay operation
 raises `OSError` with `capability unavailable`. Script cleanup removes the overlay
 and restores the latest firmware-owned screen.
@@ -229,7 +230,7 @@ keeps the frame workspace reserved for the rest of that run.
 | `camera_find_color(lease, threshold, roi=None, min_pixels=8)` | Returns the largest four-connected component as `(x, y, width, height, pixels)`, or `None` if no component reaches the minimum. |
 | `camera_present(lease, box=None, color=0x07e0)` | Fits the entire frame to the LCD and optionally outlines a rectangle in the given RGB565 color. |
 | `camera_release(lease)` | Returns the frame slot to capture. |
-| `camera_close()` | Stops capture, releases any held frame, and restores the underlying UI. |
+| `camera_close()` | Releases the run's camera access and held frame, and restores the underlying UI. A new `camera_open()` can report busy while the in-flight capture finishes. |
 
 The lease refers to the existing camera buffer. Frame pixels stay in
 firmware memory. Pass optional arguments by position. ROI, box, and result rectangles use `(x, y, width, height)`

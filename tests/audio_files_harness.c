@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <hackylens/capability/time.h>
 
 #include "audio_player.h"
 #include "fat32_append.h"
@@ -22,18 +23,36 @@ static uint32_t allocation;
 static uint32_t source_size;
 static uint32_t output_frames;
 static uint32_t cancel_count;
+static uint64_t cancel_deadline;
 static uint8_t last_block;
 static int16_t first_output;
+static uint64_t scan_clock;
+static uint64_t scan_read_us;
+static uint64_t scan_deadline;
+static unsigned scan_calls;
 
 uint8_t hk_fat_mounted(void) { return mounted; }
 uint8_t fat32_sectors_per_cluster(void) { return 2U; }
 uint32_t fat_cluster_lba(uint32_t cluster) { return 2U * (cluster - 2U); }
+const hk_time_t *hk_time_service(void) { return NULL; }
+hk_result_t hk_time_now_us(const hk_time_t *handle, uint64_t *value)
+{
+    (void)handle;
+    *value = scan_clock;
+    return HK_OK;
+}
 
 uint8_t sd_card_read_block(uint32_t lba, uint8_t *dst)
 {
     assert(lba < 8U);
     memcpy(dst, disk[lba], 512U);
     return mounted;
+}
+
+uint8_t sd_card_read_block_until(uint32_t lba, uint8_t *dst, uint64_t deadline_us)
+{
+    assert(deadline_us == UINT64_MAX);
+    return sd_card_read_block(lba, dst);
 }
 
 uint8_t sd_card_write_block_fast(uint32_t lba, const uint8_t *src)
@@ -50,13 +69,21 @@ uint8_t sd_card_write_block(uint32_t lba, const uint8_t *src)
     return sd_card_write_block_fast(lba, src);
 }
 
-uint8_t sd_card_write_run(uint32_t lba, uint16_t count,
-                          sd_block_source_t source, void *context)
+hk_result_t sd_card_write_block_until(uint32_t lba, const uint8_t *src,
+                                      uint8_t verify, uint64_t deadline_us)
+{
+    assert(deadline_us == UINT64_MAX);
+    uint8_t written = verify ? sd_card_write_block(lba, src) : sd_card_write_block_fast(lba, src);
+    return written ? HK_OK : HK_ERR_IO;
+}
+
+hk_result_t sd_card_write_run_until(uint32_t lba, uint16_t count,
+                                    sd_block_source_t source, void *context, uint64_t deadline)
 {
     for(uint16_t i = 0U; i < count; i++)
-        if(!sd_card_write_block_fast(lba + i, source(context, i)))
-            return 0U;
-    return 1U;
+        if(sd_card_write_block_until(lba + i, source(context, i), 0U, deadline) != HK_OK)
+            return HK_ERR_IO;
+    return HK_OK;
 }
 
 uint8_t fat_write_entry(uint32_t cluster, uint32_t value)
@@ -94,6 +121,17 @@ hk_result_t fat_find_free_step(fat_cluster_search_t *search, uint32_t *cluster)
     return HK_OK;
 }
 
+hk_result_t fat_find_free_step_until(fat_cluster_search_t *search, uint32_t *cluster,
+                                     uint64_t deadline_us)
+{
+    if(deadline_us == UINT64_MAX)
+        return fat_find_free_step(search, cluster);
+    assert(deadline_us == scan_deadline && scan_clock < deadline_us);
+    ++scan_calls;
+    scan_clock += scan_read_us;
+    return scan_clock >= deadline_us ? HK_ERR_IO : HK_PENDING;
+}
+
 uint8_t fat_dir_find_slots(uint32_t cluster, uint8_t count, fat_dir_slot_t *slot)
 {
     assert(cluster == 12U && count == 1U);
@@ -106,6 +144,13 @@ uint8_t fat_dir_write_slots(const fat_dir_slot_t *slot, const uint8_t *data, uin
     assert(slot->cluster == 12U && count == 1U);
     memcpy(directory, data, sizeof(directory));
     return mounted;
+}
+
+hk_result_t fat_dir_write_slots_until(const fat_dir_slot_t *slot, const uint8_t *data,
+                                       uint8_t count, hk_deadline_t deadline)
+{
+    assert(deadline.at_us == UINT64_MAX);
+    return fat_dir_write_slots(slot, data, count) ? HK_OK : HK_ERR_IO;
 }
 
 void fat_make_short_name(uint8_t name[11], const char *base, const char *ext)
@@ -197,7 +242,7 @@ hk_result_t hal_audio_poll(void) { return last_block ? HK_OK : HK_PENDING; }
 hk_result_t hal_audio_cancel(void) { cancel_count++; return HK_OK; }
 hk_result_t hal_audio_cancel_until(hk_deadline_t deadline)
 {
-    (void)deadline;
+    cancel_deadline = deadline.at_us;
     return hal_audio_cancel();
 }
 
@@ -253,7 +298,10 @@ static void test_parse_and_resample(void)
     assert(cancel_count == 0U);
     assert(audio_service_cancel(HK_AUDIO_OWNER_APP) == HK_OK && cancel_count == 0U);
     assert(audio_service_poll(HK_AUDIO_OWNER_APP) == HK_ERR_INVALID_STATE);
-    assert(audio_service_cancel(HK_AUDIO_OWNER_PYTHON) == HK_OK && cancel_count == 1U);
+    assert(audio_service_cancel_until(HK_AUDIO_OWNER_APP, (hk_deadline_t){123U}) == HK_OK);
+    assert(cancel_count == 0U && cancel_deadline == 0U);
+    assert(audio_service_cancel_until(HK_AUDIO_OWNER_PYTHON, (hk_deadline_t){456U}) == HK_OK);
+    assert(cancel_count == 1U && cancel_deadline == 456U);
 }
 
 static void test_append_partial(void)
@@ -312,11 +360,44 @@ static void test_prepare_and_prefetch(void)
     assert(writer.committed == 1536U && writer.cluster == 3U && !writer.next_cluster);
 }
 
+static const uint8_t *unreachable_payload(void *context, uint16_t index)
+{
+    (void)context;
+    (void)index;
+    assert(0 && "search must finish before encoding payload");
+    return NULL;
+}
+
+static void test_bounded_run_search(void)
+{
+    fat_append_t writer = {0};
+    size_t accepted = 123U;
+    scan_deadline = 100000U;
+    scan_read_us = 0U;
+    assert(fat_append_write_run_until(&writer, 822U, unreachable_payload, NULL,
+           &accepted, (hk_deadline_t){scan_deadline}) == HK_PENDING);
+    assert(!accepted && scan_calls == 32U && !writer.first_cluster);
+    scan_calls = 0U;
+    scan_read_us = 8000U;
+    assert(fat_append_write_run_until(&writer, 822U, unreachable_payload, NULL,
+           &accepted, (hk_deadline_t){scan_deadline}) == HK_PENDING);
+    assert(!accepted && scan_calls == 5U && scan_clock == 40000U);
+    scan_calls = 0U;
+    scan_deadline = scan_clock + 16000U;
+    assert(fat_append_write_run_until(&writer, 822U, unreachable_payload, NULL,
+           &accepted, (hk_deadline_t){scan_deadline}) == HK_ERR_DEADLINE_EXCEEDED);
+    assert(!accepted && scan_calls == 2U && !writer.first_cluster);
+    assert(fat_append_write_run_until(&writer, 822U, unreachable_payload, NULL,
+           &accepted, (hk_deadline_t){scan_deadline}) == HK_ERR_DEADLINE_EXCEEDED);
+    assert(scan_calls == 2U && !writer.first_cluster);
+}
+
 int main(void)
 {
     test_parse_and_resample();
     test_append_partial();
     test_prepare_and_prefetch();
+    test_bounded_run_search();
     puts("AUDIO_FILES_OK");
     return 0;
 }

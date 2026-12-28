@@ -85,23 +85,31 @@ uint8_t fat_find_free_cluster(uint32_t *cluster_out)
 
 hk_result_t fat_find_free_step(fat_cluster_search_t *search, uint32_t *cluster_out)
 {
+    return fat_find_free_step_until(search, cluster_out, UINT64_MAX);
+}
+
+hk_result_t fat_find_free_step_until(fat_cluster_search_t *search, uint32_t *cluster_out,
+                                     uint64_t deadline_us)
+{
     const fat32_geometry_t *geometry = fat32_geometry();
     const uint32_t end = geometry->cluster_count + 2U;
     const uint32_t entries_per_sector = SD_BLOCK_SIZE / 4U;
+    const uint32_t hint = geometry->alloc_hint >= 2U && geometry->alloc_hint < end ?
+        geometry->alloc_hint : 2U;
     uint8_t *sector = fat32_sector_scratch();
 
     if(!geometry->cluster_count)
         return HK_ERR_IO;
     if(!search->next)
     {
-        search->next = geometry->alloc_hint >= 2U && geometry->alloc_hint < end ?
-            geometry->alloc_hint : 2U;
+        search->next = hint;
         search->remaining = geometry->cluster_count;
     }
     if(!search->remaining)
         return HK_ERR_LIMIT;
+    const uint32_t start = search->next;
     uint32_t sector_index = search->next / entries_per_sector;
-    if(!sd_card_read_block(geometry->fat_begin + sector_index, sector))
+    if(!sd_card_read_block_until(geometry->fat_begin + sector_index, sector, deadline_us))
         return HK_ERR_IO;
     while(search->remaining && search->next < end &&
           search->next / entries_per_sector == sector_index)
@@ -117,6 +125,10 @@ hk_result_t fat_find_free_step(fat_cluster_search_t *search, uint32_t *cluster_o
     }
     if(search->next == end)
         search->next = 2U;
+    /* Keep progress across cancelled saves on this mount. A different
+     * allocation or free between steps may have supplied a newer hint. */
+    if(search->remaining && start == hint)
+        fat32_set_alloc_hint(search->next);
     return search->remaining ? HK_PENDING : HK_ERR_LIMIT;
 }
 

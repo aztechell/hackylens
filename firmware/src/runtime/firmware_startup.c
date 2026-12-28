@@ -62,7 +62,7 @@ static uint8_t firmware_app_enter(
     if(app != NULL)
     {
 #if HK_ENABLE_CAMERA_FEATURE
-        if(app->requires_camera && !camera_service_native_entry_available())
+        if(app->requires_camera && !camera_service_control_available())
         {
             printf("[APP] open %s failed result=%d\r\n", app->title, (int)HK_ERR_BUSY);
             return 0U;

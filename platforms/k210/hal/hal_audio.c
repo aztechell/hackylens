@@ -238,18 +238,19 @@ static hk_result_t audio_stop_dma(hk_deadline_t deadline)
 
     audio_abort_dma();
     dmac_channel_disable(AUDIO_DMA);
-    uint64_t start = hal_time_us();
+    /* DMA may need more handshakes after the caller expires. Wait only for
+     * this safety action, using its own time and poll bounds. */
+    const uint64_t start = hal_time_us();
+    uint64_t now = start;
     for(uint32_t poll = 0U; poll < AUDIO_DMA_STOP_POLL_LIMIT; ++poll)
     {
         if(dmac_is_idle(AUDIO_DMA))
-            return HK_OK;
-        uint64_t now = hal_time_us();
-        if(now >= deadline.at_us)
-            return HK_ERR_DEADLINE_EXCEEDED;
+            return now >= deadline.at_us ? HK_ERR_DEADLINE_EXCEEDED : HK_OK;
+        now = hal_time_us();
         if(now < start || now - start >= AUDIO_DMA_STOP_US)
-            return HK_ERR_IO;
+            break;
     }
-    return HK_ERR_IO;
+    return now >= deadline.at_us ? HK_ERR_DEADLINE_EXCEEDED : HK_ERR_IO;
 }
 
 static hk_result_t audio_finish(hk_result_t result, const hk_deadline_t *deadline)
@@ -289,7 +290,8 @@ static hk_result_t audio_finish(hk_result_t result, const hk_deadline_t *deadlin
         if(result == HK_OK)
             result = stopped;
     }
-    if(was_active)
+    /* A later admission checks the same channel before touching DMA storage. */
+    if(was_active && dmac_is_idle(AUDIO_DMA))
     {
         i2s[AUDIO_I2S]->cer = 0U;
         i2s[AUDIO_I2S]->ier = 0U;

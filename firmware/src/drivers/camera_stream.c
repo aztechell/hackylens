@@ -25,6 +25,7 @@ static camera_slot_t g_slots[FRAME_POOL_CAMERA_SLOT_COUNT];
 static volatile uint8_t g_running;
 static volatile uint8_t g_paused;
 static volatile uint8_t g_sync_pending;
+static volatile uint8_t g_discard_capture;
 static volatile int8_t g_capture_slot = -1;
 static volatile uint32_t g_next_sequence;
 static volatile uint32_t g_next_lease_id;
@@ -38,6 +39,8 @@ static volatile uint32_t g_last_status;
 static camera_stream_convert_start_hook_t g_convert_start_hook;
 static camera_stream_convert_finish_hook_t g_convert_finish_hook;
 static void *g_convert_hook_context;
+static camera_stream_convert_finish_hook_t g_capture_finish_hook;
+static void *g_capture_finish_context;
 
 static uint16_t *camera_stream_slot_uncached(uint8_t index)
 {
@@ -47,22 +50,37 @@ static uint16_t *camera_stream_slot_uncached(uint8_t index)
 static int8_t camera_stream_capture_candidate(void)
 {
     int8_t oldest_ready = -1;
+    uint8_t ready_count = 0;
 
     for(uint8_t i = 0; i < FRAME_POOL_CAMERA_SLOT_COUNT; i++)
     {
         if(g_slots[i].state == CAMERA_SLOT_FREE)
             return (int8_t)i;
-        if(g_slots[i].state == CAMERA_SLOT_READY &&
-           (oldest_ready < 0 || g_slots[i].sequence < g_slots[(uint8_t)oldest_ready].sequence))
-            oldest_ready = (int8_t)i;
+        if(g_slots[i].state == CAMERA_SLOT_READY)
+        {
+            ready_count++;
+            if(oldest_ready < 0 || g_slots[i].sequence < g_slots[(uint8_t)oldest_ready].sequence)
+                oldest_ready = (int8_t)i;
+        }
     }
-    return oldest_ready;
+    /* Keep one complete frame readable while the other slots are leased. */
+    return ready_count > 1U ? oldest_ready : -1;
+}
+
+static void camera_stream_finish_conversion(uint32_t sequence)
+{
+    if(g_capture_finish_hook)
+        g_capture_finish_hook(sequence, g_capture_finish_context);
+    g_capture_finish_hook = NULL;
+    g_capture_finish_context = NULL;
 }
 
 static void camera_stream_on_event(hal_dvp_event_t event, uint32_t status, void *ctx)
 {
     int8_t slot;
     (void)ctx;
+    if(!g_running)
+        return;
     g_last_status = status;
 
     if(event == HAL_DVP_EVENT_FRAME_FINISH)
@@ -74,19 +92,27 @@ static void camera_stream_on_event(hal_dvp_event_t event, uint32_t status, void 
         if(slot >= 0 && g_slots[(uint8_t)slot].state == CAMERA_SLOT_CAPTURING)
         {
             __sync_synchronize();
-            sequence = ++g_next_sequence;
-            g_slots[(uint8_t)slot].sequence = sequence;
-            g_slots[(uint8_t)slot].state = CAMERA_SLOT_READY;
+            if(g_discard_capture)
+            {
+                g_slots[(uint8_t)slot].state = CAMERA_SLOT_FREE;
+                g_discard_capture = 0;
+                g_sync_pending = 1;
+            }
+            else
+            {
+                sequence = ++g_next_sequence;
+                g_slots[(uint8_t)slot].sequence = sequence;
+                g_slots[(uint8_t)slot].state = CAMERA_SLOT_READY;
+                g_captured_count++;
+            }
             g_capture_slot = -1;
-            g_captured_count++;
+            camera_stream_finish_conversion(sequence);
         }
-        if(sequence && g_convert_finish_hook)
-            g_convert_finish_hook(sequence, g_convert_hook_context);
         return;
     }
 
     g_irq_start_count++;
-    if(!g_running || g_paused || g_capture_slot >= 0)
+    if(g_paused || g_capture_slot >= 0)
         return;
     if(g_sync_pending)
     {
@@ -104,6 +130,8 @@ static void camera_stream_on_event(hal_dvp_event_t event, uint32_t status, void 
         g_ready_drop_count++;
     g_slots[(uint8_t)slot].state = CAMERA_SLOT_CAPTURING;
     g_capture_slot = slot;
+    g_capture_finish_hook = g_convert_finish_hook;
+    g_capture_finish_context = g_convert_hook_context;
     __sync_synchronize();
     hal_dvp_set_display_addr((uint32_t)(uintptr_t)camera_stream_slot_uncached((uint8_t)slot));
     if(g_convert_start_hook)
@@ -116,7 +144,8 @@ uint8_t camera_stream_start(uint16_t width, uint16_t height, uint8_t burst, came
 {
     if(input_format != CAMERA_INPUT_RGB565 && input_format != CAMERA_INPUT_YUV422) return 0;
     camera_stream_stop();
-    if(!width || !height || (uint32_t)width * height > UINT32_MAX / sizeof(uint16_t) ||
+    if(!camera_stream_poll_retirement() || !width || !height ||
+       (uint32_t)width * height > UINT32_MAX / sizeof(uint16_t) ||
        !frame_pool_camera_reserve((uint32_t)width * height * sizeof(uint16_t)))
         return 0;
     for(uint8_t i = 0; i < FRAME_POOL_CAMERA_SLOT_COUNT; i++)
@@ -127,6 +156,7 @@ uint8_t camera_stream_start(uint16_t width, uint16_t height, uint8_t burst, came
     }
     g_paused = 0;
     g_sync_pending = 1;
+    g_discard_capture = 0;
     g_capture_slot = -1;
     g_next_sequence = 0;
     g_irq_start_count = 0;
@@ -150,23 +180,52 @@ uint8_t camera_stream_start(uint16_t width, uint16_t height, uint8_t burst, came
     return 1;
 }
 
+static void camera_stream_complete_stop(void)
+{
+    hal_dvp_irq_stop();
+    hal_dvp_stop_capture();
+    hal_dvp_output_display(0);
+    hal_dvp_output_ai(0);
+    g_capture_slot = -1;
+    __sync_synchronize();
+    camera_stream_finish_conversion(0U);
+    frame_pool_camera_release();
+}
+
+uint8_t camera_stream_poll_retirement(void)
+{
+    if(g_running || g_capture_slot < 0)
+        return 1;
+
+    /* PLIC is masked. The current manual conversion can still finish in DVP. */
+    g_last_status = hal_dvp_status();
+    if(!hal_dvp_status_has_frame_finish(g_last_status))
+        return 0;
+
+    camera_stream_complete_stop();
+    return 1;
+}
+
 void camera_stream_stop(void)
 {
-    if(g_running)
+    if(!g_running)
     {
-        hal_dvp_irq_stop();
-        hal_dvp_stop_capture();
+        (void)camera_stream_poll_retirement();
+        return;
     }
+
+    hal_dvp_irq_mask();
     g_running = 0;
     g_paused = 1;
-    g_sync_pending = 1;
-    g_capture_slot = -1;
     for(uint8_t i = 0; i < FRAME_POOL_CAMERA_SLOT_COUNT; i++)
     {
         g_slots[i].state = CAMERA_SLOT_FREE;
         g_slots[i].lease_id = 0;
     }
-    frame_pool_camera_release();
+    if(g_capture_slot >= 0)
+        (void)camera_stream_poll_retirement();
+    else
+        camera_stream_complete_stop();
 }
 
 void camera_stream_pause(void)
@@ -212,14 +271,7 @@ void camera_stream_recover_stalled(uint32_t convert_count)
             camera_stream_on_event(HAL_DVP_EVENT_FRAME_FINISH, status, NULL);
         }
         else
-        {
-            hal_dvp_stop_capture();
-            g_slots[(uint8_t)g_capture_slot].state = CAMERA_SLOT_FREE;
-            g_capture_slot = -1;
-            g_sync_pending = 1U;
-            if(g_convert_finish_hook)
-                g_convert_finish_hook(0U, g_convert_hook_context);
-        }
+            g_discard_capture = 1U;
     }
     hal_dvp_irq_unmask();
 }
@@ -312,7 +364,7 @@ void camera_stream_status(camera_stream_status_t *status)
         status->running = 0;
         status->paused = 1;
         status->have_frame = 0;
-        status->state = CAMERA_STREAM_STOPPED;
+        status->state = g_capture_slot >= 0 ? CAMERA_STREAM_RETIRING : CAMERA_STREAM_STOPPED;
         status->irq_start_count = g_irq_start_count;
         status->irq_finish_count = g_irq_finish_count;
         status->convert_count = g_convert_count;
@@ -380,6 +432,8 @@ void camera_stream_clear_convert_hooks(void *context)
 uint8_t camera_stream_has_leases(void)
 {
     uint8_t found = 0;
+    if(!g_running)
+        return 0;
     hal_dvp_irq_mask();
     for(uint8_t i = 0; i < FRAME_POOL_CAMERA_SLOT_COUNT; ++i)
         if(g_slots[i].state == CAMERA_SLOT_LEASED) found = 1;

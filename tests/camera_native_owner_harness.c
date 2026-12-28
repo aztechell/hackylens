@@ -62,6 +62,8 @@ int main(void)
     camera_lease = 0U;
     assert(!firmware_app_enter(&camera, NULL));
     assert(launches == 1U && stops == 0U && releases == 1U);
+    assert(camera_service_toggle_colorbar(&colorbar) == HK_ERR_BUSY);
+    assert(colorbar == 9U && !g_camera_colorbar_enabled && !sensor_writes && !pauses);
     s_preview_owner = CAMERA_PREVIEW_IDE;
     assert(firmware_app_enter(&camera, NULL));
     assert(launches == 2U && stops == 1U && releases == 2U);

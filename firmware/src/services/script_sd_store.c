@@ -125,6 +125,8 @@ static script_sd_result_t storage_result(hk_result_t result)
         return SCRIPT_SD_PENDING;
     if(result == HK_OK)
         return SCRIPT_SD_OK;
+    if(result == HK_ERR_DEADLINE_EXCEEDED)
+        return SCRIPT_SD_TIMEOUT;
     return result == HK_ERR_LIMIT ? SCRIPT_SD_FULL : SCRIPT_SD_IO;
 }
 
@@ -241,11 +243,19 @@ static script_sd_result_t open_writer(const void *owner)
 script_sd_result_t script_sd_write(const void *owner, const uint8_t *data, size_t length,
                                    size_t *accepted)
 {
+    return script_sd_write_until(owner, data, length, accepted, (hk_deadline_t){UINT64_MAX});
+}
+
+script_sd_result_t script_sd_write_until(const void *owner, const uint8_t *data, size_t length,
+                                         size_t *accepted, hk_deadline_t deadline)
+{
     *accepted = 0U;
     script_sd_result_t status = open_writer(owner);
     if(status != SCRIPT_SD_OK)
         return status;
-    hk_result_t result = fat_append_write(&s_writer.file, data, length, accepted);
+    hk_result_t result = fat_append_write_until(&s_writer.file, data, length, accepted, deadline);
+    if(result == HK_ERR_DEADLINE_EXCEEDED)
+        *accepted = 0U;
     if(result < 0)
         script_sd_abort(owner);
     return storage_result(result);
@@ -255,11 +265,20 @@ script_sd_result_t script_sd_write_run(const void *owner, uint32_t remaining,
                                        sd_block_source_t source, void *context,
                                        size_t *accepted)
 {
+    return script_sd_write_run_until(owner, remaining, source, context, accepted,
+                                     (hk_deadline_t){UINT64_MAX});
+}
+
+script_sd_result_t script_sd_write_run_until(const void *owner, uint32_t remaining,
+                                             sd_block_source_t source, void *context,
+                                             size_t *accepted, hk_deadline_t deadline)
+{
     *accepted = 0U;
     script_sd_result_t status = open_writer(owner);
     if(status != SCRIPT_SD_OK)
         return status;
-    hk_result_t result = fat_append_write_run(&s_writer.file, remaining, source, context, accepted);
+    hk_result_t result = fat_append_write_run_until(&s_writer.file, remaining, source, context,
+                                                   accepted, deadline);
     if(result < 0)
         script_sd_abort(owner);
     return storage_result(result);
@@ -267,15 +286,21 @@ script_sd_result_t script_sd_write_run(const void *owner, uint32_t remaining,
 
 script_sd_result_t script_sd_finish(const void *owner)
 {
+    return script_sd_finish_until(owner, (hk_deadline_t){UINT64_MAX});
+}
+
+script_sd_result_t script_sd_finish_until(const void *owner, hk_deadline_t deadline)
+{
     script_sd_result_t status = open_writer(owner);
     if(status != SCRIPT_SD_OK)
         return status;
-    hk_result_t result = fat_append_flush(&s_writer.file);
+    hk_result_t result = fat_append_flush_until(&s_writer.file, deadline);
     if(result == HK_OK)
     {
         uint8_t short_name[11];
         fat_make_short_name(short_name, s_writer.base, s_writer.extension);
-        result = fat_append_publish(&s_writer.file, (const char *)short_name + 8U, NULL, 0U);
+        result = fat_append_publish_until(&s_writer.file, (const char *)short_name + 8U,
+                                           NULL, 0U, deadline);
     }
     if(result == HK_OK)
         idle_writer();

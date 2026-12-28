@@ -22,6 +22,8 @@ typedef struct
  * All calls use the live callback context. The runtime closes the camera
  * and releases any held frame during teardown. */
 hk_result_t hk_app_camera_open(const hk_app_context_t *ctx);
+/* Closing ends caller access immediately. A retry of open can report HK_ERR_BUSY
+ * while the provider waits for an in-flight capture to finish. */
 hk_result_t hk_app_camera_close(const hk_app_context_t *ctx);
 /* HK_PENDING means capture has not provided a new frame yet. */
 hk_result_t hk_app_camera_acquire(const hk_app_context_t *ctx,
@@ -58,8 +60,9 @@ hk_result_t hk_app_camera_scan_cancel(const hk_app_context_t *ctx);
 
 /* Declare sd-card and face-detector or object-detector for model loading.
  * Repeat open with the same arguments while HK_PENDING. NULL selects the
- * default installed model. Keep the lease from a successful detect_begin
- * until polling finishes or the model closes. */
+ * default installed model. A different package during loading returns
+ * HK_ERR_BUSY without advancing the active load. Keep the lease from a
+ * successful detect_begin until polling finishes or the model closes. */
 hk_result_t hk_app_camera_model_open_step(const hk_app_context_t *ctx,
                                           vision_source_t source, const char *package);
 hk_result_t hk_app_camera_model_close(const hk_app_context_t *ctx);

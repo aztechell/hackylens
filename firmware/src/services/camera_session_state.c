@@ -201,7 +201,7 @@ hk_result_t camera_service_toggle_colorbar(uint8_t *enabled)
 {
     if(!enabled)
         return HK_ERR_INVALID_ARGUMENT;
-    if(!camera_capture_control_available())
+    if(!camera_service_control_available())
         return HK_ERR_BUSY;
     uint8_t requested = !g_camera_colorbar_enabled;
     if(g_camera_ready)

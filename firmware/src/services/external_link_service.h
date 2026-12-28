@@ -12,9 +12,9 @@
 void external_link_service_init(external_link_transport_t transport);
 uint8_t external_link_service_has_connector_choice(void);
 hk_result_t external_link_service_set_connector(external_link_connector_t connector);
-void external_link_service_set_transport(external_link_transport_t transport);
+hk_result_t external_link_service_set_config(external_link_transport_t transport,
+                                             external_link_uart_speed_t speed);
 external_link_transport_t external_link_service_transport(void);
-void external_link_service_set_uart_baud(uint32_t baud);
 uint32_t external_link_service_uart_baud(void);
 /* Yield the connector to one foreground session. Return it after retiring
  * that same session so the default protocol can resume. */

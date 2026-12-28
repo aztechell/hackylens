@@ -61,7 +61,7 @@ static void debug_uart_send_camera_regs(void)
     static const uint8_t sens_regs[] = {0x03, 0x04, 0x11, 0x12, 0x13, 0x14, 0x17, 0x18, 0x19, 0x1A, 0x24, 0x25, 0x26, 0x32, 0x39};
     char line[40];
 
-    if(!camera_capture_control_available())
+    if(!camera_service_control_available())
     {
         debug_uart_send_text("HKCAMREGS ERR BUSY\r\n");
         return;
@@ -104,6 +104,11 @@ static void debug_uart_send_camera_frame(void)
     char header[96];
     char footer[48];
 
+    if(!camera_service_control_available())
+    {
+        debug_uart_send_text("HKFRAME ERR BUSY\n");
+        return;
+    }
     if(!camera_service_frame_snapshot(1000, &src, &bytes, &width, &height))
     {
         debug_uart_send_text("HKFRAME ERR NOFRAME\n");

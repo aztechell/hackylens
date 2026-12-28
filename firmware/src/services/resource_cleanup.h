@@ -10,6 +10,7 @@ typedef enum
     RESOURCE_CLEANUP_SCRIPT_SD,
     RESOURCE_CLEANUP_CAMERA_CODE,
     RESOURCE_CLEANUP_KIBBLE,
+    RESOURCE_CLEANUP_DVP,
     RESOURCE_CLEANUP_COUNT,
 } resource_cleanup_slot_t;
 /* Called on core0. Return one only when the resource is released or quarantined.

@@ -115,6 +115,46 @@ static uint8_t *fat_entry(unsigned copy, uint32_t cluster)
     return disk[copy * 2U + cluster / 128U] + (cluster % 128U) * 4U;
 }
 
+static void test_cancelled_search(void)
+{
+    fat_cluster_search_t search = {0};
+    uint32_t cluster = 0U;
+    geometry = (fat32_geometry_t){
+        .fat_count = 2U, .sectors_per_fat = 2U, .cluster_count = 254U, .alloc_hint = 2U,
+    };
+    memset(disk, 0, sizeof(disk));
+    for(uint32_t i = 2U; i < 128U; ++i)
+        wr32(fat_entry(0U, i), 0x0fffffffU);
+
+    fail_fat_read = 1U;
+    assert(fat_find_free_step(&search, &cluster) == HK_ERR_IO);
+    assert(geometry.alloc_hint == 2U && search.remaining == 254U);
+    fail_fat_read = 0U;
+    assert(fat_find_free_step(&search, &cluster) == HK_PENDING);
+    assert(geometry.alloc_hint == 128U && search.remaining == 128U);
+    /* The first writer goes away. Only the RAM hint survives. */
+    search = (fat_cluster_search_t){0};
+    assert(fat_find_free_step(&search, &cluster) == HK_OK && cluster == 128U);
+
+    memset(disk, 0xff, sizeof(disk));
+    geometry.alloc_hint = 250U;
+    search = (fat_cluster_search_t){0};
+    assert(fat_find_free_step(&search, &cluster) == HK_PENDING);
+    assert(geometry.alloc_hint == 2U && search.remaining == 248U);
+    /* An intervening writer supplied its own hint. */
+    geometry.alloc_hint = 241U;
+    assert(fat_find_free_step(&search, &cluster) == HK_PENDING);
+    assert(geometry.alloc_hint == 241U);
+    assert(fat_find_free_step(&search, &cluster) == HK_ERR_LIMIT);
+    assert(search.remaining == 0U && geometry.alloc_hint == 241U);
+    wr32(fat_entry(0U, 2U), 0U);
+    search = (fat_cluster_search_t){0};
+    assert(fat_find_free_step(&search, &cluster) == HK_PENDING);
+    search = (fat_cluster_search_t){0};
+    assert(fat_find_free_step(&search, &cluster) == HK_OK && cluster == 2U);
+    assert(!writes);
+}
+
 static void test_allocation(void)
 {
     uint32_t first;
@@ -239,6 +279,7 @@ int main(void)
     assert(!file_dir_scan(2U, NULL, NULL));
     wr32(disk[0] + 8U, 0x0fffffffU);
     assert(file_dir_scan(2U, visit, &visits) && visits == 0U);
+    test_cancelled_search();
     test_allocation();
     return 0;
 }

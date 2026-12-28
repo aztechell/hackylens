@@ -142,7 +142,7 @@ class AppRuntimeV2Tests(unittest.TestCase):
                 "firmware/src/runtime/hk_main.c",
             ),
             (ROOT / "firmware" / "assets",),
-            ("HK_ENABLE_CAMERA_FEATURE 1",),
+            ("HK_ENABLE_CAMERA_FEATURE 1", "HK_ENABLE_AUDIO_FEATURE 1"),
         )
         self.assertEqual(result.stdout, "APP_RUNTIME_PRODUCTION_OK\n")
 

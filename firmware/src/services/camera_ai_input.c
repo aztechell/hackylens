@@ -35,6 +35,7 @@ static uint8_t g_attached;
 static uint8_t g_rotate;
 static volatile camera_ai_input_state_t g_state;
 static volatile uint32_t g_sequence;
+static volatile uint8_t g_dvp_writing;
 
 static uint8_t *camera_ai_uncached(void)
 {
@@ -43,23 +44,36 @@ static uint8_t *camera_ai_uncached(void)
 
 static void camera_ai_convert_start(void *context)
 {
-    if(context == g_owner && g_state == CAMERA_AI_INPUT_ARMED)
+    (void)context;
+    if(g_state == CAMERA_AI_INPUT_ARMED)
     {
-        hal_dvp_output_ai(1U);
+        uint8_t *input = camera_ai_uncached();
+        const uint32_t plane_bytes = g_input_bytes / 3U;
+
+        hal_dvp_set_ai_rgb888((uint32_t)(uintptr_t)input,
+                              (uint32_t)(uintptr_t)(input + plane_bytes),
+                              (uint32_t)(uintptr_t)(input + plane_bytes * 2U));
         g_state = CAMERA_AI_INPUT_CAPTURING;
-        __sync_synchronize();
+        g_dvp_writing = 1U;
+        hal_dvp_output_ai(1U);
     }
 }
 
 static void camera_ai_convert_finish(uint32_t sequence, void *context)
 {
-    if(context == g_owner && g_state == CAMERA_AI_INPUT_CAPTURING)
+    (void)context;
+    if(!g_dvp_writing)
+        return;
+
+    hal_dvp_output_ai(0U);
+    __sync_synchronize();
+    if(g_state == CAMERA_AI_INPUT_CAPTURING)
     {
-        hal_dvp_output_ai(0U);
         g_sequence = sequence;
         __sync_synchronize();
         g_state = sequence ? CAMERA_AI_INPUT_READY : CAMERA_AI_INPUT_ARMED;
     }
+    g_dvp_writing = 0U;
 }
 
 uint8_t *camera_ai_input_acquire(const void *owner,
@@ -72,7 +86,7 @@ uint8_t *camera_ai_input_acquire(const void *owner,
     if(!owner || !width || !height || width > CAMERA_AI_MAX_WIDTH ||
        height > CAMERA_AI_MAX_HEIGHT || input_bytes != logical_bytes ||
        input_bytes > CAMERA_AI_MAX_INPUT_BYTES ||
-       (g_owner && g_owner != owner))
+       g_owner || g_dvp_writing)
         return NULL;
     g_owner = owner;
     g_width = width;
@@ -96,23 +110,13 @@ uint8_t *camera_ai_input_data(const void *owner)
 
 uint8_t camera_ai_input_attach(const void *owner)
 {
-    uint8_t *input = camera_ai_input_data(owner);
-    uint32_t plane_bytes;
-
-    if(!input || !g_width || !g_height)
+    if(!owner || owner != g_owner)
         return 0U;
-    plane_bytes = (uint32_t)g_width * g_height;
-    if(plane_bytes * 3U != g_input_bytes)
-        return 0U;
-    if(!g_preview_input)
-        hal_dvp_set_ai_rgb888((uint32_t)(uintptr_t)input,
-                          (uint32_t)(uintptr_t)(input + plane_bytes),
-                          (uint32_t)(uintptr_t)(input + plane_bytes * 2U));
-    hal_dvp_output_ai(0U);
+    if(g_attached)
+        return 1U;
     if(!g_preview_input)
         camera_stream_set_convert_hooks(camera_ai_convert_start,
-                                    camera_ai_convert_finish,
-                                    (void *)owner);
+                                        camera_ai_convert_finish, g_camera_ai_input);
     g_attached = 1U;
     g_sequence = 0U;
     __sync_synchronize();
@@ -174,9 +178,7 @@ void camera_ai_input_arm(const void *owner)
 {
     if(!owner || owner != g_owner)
         return;
-    hal_dvp_output_ai(0U);
-    g_sequence = 0U;
-    __sync_synchronize();
+    camera_ai_input_cancel(owner);
     g_state = CAMERA_AI_INPUT_ARMED;
 }
 
@@ -184,10 +186,10 @@ void camera_ai_input_cancel(const void *owner)
 {
     if(!owner || owner != g_owner)
         return;
-    hal_dvp_output_ai(0U);
+    /* Suppress publication. Only the paired finish callback retires DVP writes. */
+    g_state = CAMERA_AI_INPUT_DISABLED;
     g_sequence = 0U;
     __sync_synchronize();
-    g_state = CAMERA_AI_INPUT_DISABLED;
 }
 
 void camera_ai_input_release(const void *owner)
@@ -195,7 +197,8 @@ void camera_ai_input_release(const void *owner)
     if(!owner || owner != g_owner)
         return;
     camera_ai_input_cancel(owner);
-    camera_stream_clear_convert_hooks((void *)owner);
+    if(g_attached && !g_preview_input)
+        camera_stream_clear_convert_hooks(g_camera_ai_input);
     g_owner = NULL;
     g_attached = 0U;
     g_width = 0U;

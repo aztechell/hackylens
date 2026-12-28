@@ -19,6 +19,7 @@ class ScriptSdStoreTests(unittest.TestCase):
             modules = (
                 "core/hk_binary.c", "core/hk_string.c",
                 "services/camera_photo_encode.c", "services/camera_photo_format.c",
+                "services/camera_data_save.c",
                 "services/resource_cleanup.c", "services/script_sd_store.c",
                 "storage/fat32_alloc.c", "storage/fat32_append.c", "storage/fat32_dir.c",
                 "storage/fat32_file.c", "storage/fat32_state.c",

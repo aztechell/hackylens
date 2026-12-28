@@ -269,7 +269,16 @@ int main(int argc, char **argv)
     s_throw_exception = 0U;
     s_expected_source = "stop";
     CHECK(micropython_runtime_start("stop", 4U, 1000U) == 1U);
+    micropython_runtime_get_status(&before);
+    CHECK(micropython_runtime_run_cancelled(before.run_id - 1U));
+    CHECK(!micropython_runtime_run_cancelled(before.run_id));
+    s_now_us = before.deadline_us;
+    CHECK(micropython_runtime_run_cancelled(before.run_id));
+    micropython_runtime_get_status(&after);
+    CHECK(after.exit_reason == before.exit_reason && after.heartbeat_us == before.heartbeat_us);
+    s_now_us = before.deadline_us - 1U;
     CHECK(micropython_runtime_request_stop() == 1U);
+    CHECK(micropython_runtime_run_cancelled(before.run_id));
     micropython_runtime_get_status(&after);
     CHECK(after.state == MICROPYTHON_RUNTIME_STOPPING);
     s_check_interrupt = 1U;
@@ -294,6 +303,7 @@ int main(int argc, char **argv)
     CHECK(micropython_runtime_start("local", 5U, MICROPYTHON_RUNTIME_UNTIL_STOPPED));
     micropython_runtime_get_status(&after);
     CHECK(after.deadline_us == 0U);
+    CHECK(!micropython_runtime_run_cancelled(after.run_id));
     s_now_us += 3600000000ULL;
     micropython_runtime_poll();
     CHECK(!micropython_runtime_interrupt_pending());

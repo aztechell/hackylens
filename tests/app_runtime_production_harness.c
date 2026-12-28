@@ -49,6 +49,8 @@ typedef struct
     uint32_t menu_failure_count;
     uint32_t secondary_enter_count;
     uint32_t secondary_exit_count;
+    hk_deadline_t stop_deadline;
+    hk_deadline_t audio_deadline;
     hk_app_stop_reason_t stop_reason;
 } fixture_t;
 
@@ -104,10 +106,8 @@ static hk_result_t app_render(
 
 static hk_result_t app_stop(const hk_app_context_t *ctx)
 {
-    hk_deadline_t deadline;
-
     s_fixture.stop_count++;
-    return hk_app_context_teardown_deadline(ctx, &deadline);
+    return hk_app_context_teardown_deadline(ctx, &s_fixture.stop_deadline);
 }
 
 static const hk_app_v2_entry_t s_v2_entry = {
@@ -541,6 +541,9 @@ int main(void)
         CHECK(s_fixture.sequences[index] == (uint64_t)index + 1U);
     CHECK(s_fixture.stop_count == 1U);
     CHECK(s_fixture.stop_reason == HK_APP_STOP_BACK);
+#if HK_ENABLE_AUDIO_FEATURE
+    CHECK(s_fixture.audio_deadline.at_us == s_fixture.stop_deadline.at_us);
+#endif
     CHECK(app_runtime_integration_active() == NULL);
 
     CHECK(app_runtime_integration_open(&s_secondary_app, &snapshot) == HK_OK);
@@ -556,6 +559,11 @@ int main(void)
 hk_result_t camera_light_retire(hk_deadline_t deadline)
 { (void)deadline; return HK_OK; }
 #endif
+hk_result_t app_audio_retire(hk_deadline_t deadline)
+{
+    s_fixture.audio_deadline = deadline;
+    return HK_OK;
+}
 void app_data_retire(void) {}
 void app_camera_retire(void) {}
 hk_result_t external_link_service_claim(uint64_t features, hk_external_link_t *session)

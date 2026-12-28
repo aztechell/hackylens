@@ -74,16 +74,22 @@ uint8_t fat_dir_find_slots(uint32_t dir_cluster, uint8_t needed, fat_dir_slot_t 
 
 uint8_t fat_dir_write_slots(const fat_dir_slot_t *slot, const uint8_t *entries, uint8_t count)
 {
+    return fat_dir_write_slots_until(slot, entries, count, (hk_deadline_t){UINT64_MAX}) == HK_OK;
+}
+
+hk_result_t fat_dir_write_slots_until(const fat_dir_slot_t *slot, const uint8_t *entries,
+                                       uint8_t count, hk_deadline_t deadline)
+{
     uint32_t sector = fat_cluster_lba(slot->cluster) + slot->sector;
     uint16_t offset = (uint16_t)slot->entry * 32U;
     uint8_t *sector_data = fat32_sector_scratch();
 
     if(offset + (uint16_t)count * 32U > SD_BLOCK_SIZE)
-        return 0;
-    if(!sd_card_read_block(sector, sector_data))
-        return 0;
+        return HK_ERR_INVALID_ARGUMENT;
+    if(!sd_card_read_block_until(sector, sector_data, deadline.at_us))
+        return HK_ERR_IO;
     memcpy(&sector_data[offset], entries, (size_t)count * 32U);
-    return sd_card_write_block(sector, sector_data);
+    return sd_card_write_block_until(sector, sector_data, 1U, deadline.at_us);
 }
 
 uint8_t fat_dir_mark_deleted(uint32_t dir_cluster, uint32_t entry_ordinal, uint8_t lfn_count)

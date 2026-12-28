@@ -72,7 +72,7 @@ static hk_result_t cleanup(void *user, hk_deadline_t deadline)
     (void)deadline;
 #endif
 #if HK_ENABLE_AUDIO_FEATURE
-    hk_result_t audio = app_audio_retire();
+    hk_result_t audio = app_audio_retire(deadline);
     if(result == HK_OK)
         result = audio;
 #endif

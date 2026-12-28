@@ -26,6 +26,49 @@ See the [portable migration contract](spec/v0.3/README.md#ppa-05-migration-contr
 | `sd_begin`, `sd_append`, `sd_finish`, `sd_cancel` | `hk_app_data_begin`, `hk_app_data_write`, `hk_app_data_finish`, `hk_app_data_cancel` | Keep the same block and advance by the accepted byte count. Retry a pending step on a later tick while continuing to receive input. |
 | `audio_available`, `audio_play`, `audio_record_into` | `hk_app_audio_info`, `hk_app_audio_play_begin`, `hk_app_audio_record_begin`, `hk_app_audio_poll` | Use signed 16-bit little-endian mono PCM. Query the sample rate and size limit. Keep the buffer in app or static storage until completion. |
 
+### Shared Camera domain on K210
+
+Start by opening Camera with no existing claim or conflicting foreground app.
+Opening Camera again in the same scope succeeds. Both routes hold at most one
+frame and use the frame's opaque lease until release or close. Camera dimensions,
+regions and result bounds are in logical pixels after mounting rotation. On the
+full SEN0305 and Maix Cube configurations, the stream dimensions are 320 × 240
+and 240 × 320, respectively.
+
+The matched color operation accepts inclusive RGB565 channel endpoints in their
+native bins, with green in 0–63 and red and blue in 0–31. This conversion is
+exact. Supply an explicit minimum component size from 1 to `UINT32_MAX` in
+pixels. A region has nonzero extents and lies within the logical frame. Python
+`None` and C `NULL` select the full frame for color search or omit the preview
+outline. A preview color is an unsigned 16-bit RGB565 value.
+
+| Observation | Native C | MicroPython |
+|---|---|---|
+| No new frame yet | `HK_PENDING` | `camera_frame()` returns `None` |
+| A second acquisition while holding a frame | `HK_ERR_BUSY` | `RuntimeError` with `binding busy` |
+| No color component reaches the minimum | `HK_OK` with `pixels == 0` | `camera_find_color()` returns `None` |
+| Reversed thresholds, zero minimum or out-of-frame region with a live lease | `HK_ERR_INVALID_ARGUMENT` | `ValueError` |
+| Acquire before open or after close | `HK_ERR_INVALID_STATE` | `RuntimeError` with `binding inactive` |
+| Present or release with a stale lease | `HK_ERR_STALE_HANDLE` | `RuntimeError` with `binding inactive` |
+| Source unsupported by the model binding | `HK_ERR_FEATURE_UNAVAILABLE` | `OSError` with `capability unavailable` |
+| Malformed model package name | `HK_ERR_INVALID_ARGUMENT` | `ValueError` |
+| Missing model package on storage | `HK_ERR_IO` | `OSError` with `binding I/O error` |
+| Incompatible model manifest | `HK_ERR_VERSION_INCOMPATIBLE` | `ValueError` with `incompatible model or manifest` |
+| Open another model while a model is ready | `HK_ERR_BUSY` | `RuntimeError` with `binding busy` |
+| Inference deadline expires | `HK_ERR_DEADLINE_EXCEEDED` | `RuntimeError` with `binding timeout` |
+
+The native caller repeats model load steps with the same package until
+completion. A different package while loading yields `HK_ERR_BUSY` and
+preserves the original load. `camera_model_open()` performs those steps within
+one Python call. Native inference has separate submit and poll operations.
+`camera_detect()` waits for the result on the same leased frame. The returned
+source, frame sequence and logical dimensions identify the processed image.
+
+Both inactive or stale outcomes require obtaining a live lease before trying
+again. A busy result requires resolving the outstanding claim. The [Camera
+correspondence fixture](../conformance/fixtures/camera_correspondence.json)
+specifies the boundary inputs and outcomes checked with both execution routes.
+
 ## Translate the execution model
 
 1. Keep pure calculations independent of I/O. Port thresholds, state

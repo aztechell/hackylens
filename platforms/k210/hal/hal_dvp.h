@@ -26,6 +26,7 @@ void hal_dvp_init_bus(uint8_t div);
 uint32_t hal_dvp_set_xclk_rate(uint32_t hz);
 void hal_dvp_config_rgb565(uint16_t width, uint16_t height, uint32_t display_addr, uint8_t burst, camera_input_format_t input_format);
 void hal_dvp_set_display_addr(uint32_t display_addr);
+/* Program the plane addresses. Output enable is controlled separately. */
 void hal_dvp_set_ai_rgb888(uint32_t red_addr, uint32_t green_addr, uint32_t blue_addr);
 void hal_dvp_output_display(uint8_t enabled);
 void hal_dvp_output_ai(uint8_t enabled);

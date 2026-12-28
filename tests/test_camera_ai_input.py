@@ -26,6 +26,10 @@ class CameraAiInputTests(unittest.TestCase):
                        "firmware/src/core/image_viewport.c"]
             if harness == "camera_ai_input":
                 sources.append("firmware/src/services/camera_ai_input.c")
+            if harness == "camera_vision":
+                (temp / "hk_config.h").write_text("#define HK_ENABLE_OBJECT_DETECTOR 1\n", encoding="ascii")
+                sources.extend(["firmware/src/services/camera_vision_client.c",
+                                "firmware/src/services/vision_result_service.c"])
             subprocess.run([
                 compiler, "-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", f"-I{temp}",
                 *(f"-I{ROOT / path}" for path in includes),
@@ -42,3 +46,9 @@ class CameraAiInputTests(unittest.TestCase):
         for board in ("sipeed-maix-cube", "huskylens-sen0305"):
             with self.subTest(board=board):
                 self.assertIn("CAMERA_AI_INPUT_OK", self.run_harness("camera_ai_input", board))
+
+    def test_model_retirement_preserves_deadlines_and_terminal_faults(self):
+        self.run_harness("ai_model_retirement", "sipeed-maix-cube")
+
+    def test_camera_vision_rejects_results_after_deadline(self):
+        self.run_harness("camera_vision", "huskylens-sen0305")

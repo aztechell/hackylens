@@ -73,6 +73,7 @@ class AudioFilesTests(unittest.TestCase):
             output = Path(directory) / ("sd.exe" if os.name == "nt" else "sd")
             subprocess.run([
                 compiler, "-std=c11", "-Wall", "-Wextra", "-Werror",
+                f"-I{ROOT / 'firmware/include'}",
                 f"-I{ROOT / 'platforms/k210/hal'}",
                 str(ROOT / "tests/sd_card_harness.c"),
                 str(ROOT / "firmware/src/storage/sd_card.c"), "-o", str(output),
@@ -88,6 +89,7 @@ class AudioFilesTests(unittest.TestCase):
             output = Path(directory) / ("sd.exe" if os.name == "nt" else "sd")
             subprocess.run([
                 compiler, "-std=c11", "-Wall", "-Wextra", "-Werror",
+                f"-I{ROOT / 'firmware/include'}",
                 f"-I{source / 'services'}",
                 str(ROOT / "tests/sd_service_harness.c"),
                 str(source / "services/sd_service.c"), "-o", str(output),

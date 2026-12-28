@@ -13,7 +13,6 @@
 #include "settings_lights.h"
 #include "../core/hk_camera_sizes.h"
 #include "../drivers/camera_sensor.h"
-#include "hal_dvp.h"
 #include "hal_time.h"
 #include "camera_capture.h"
 #include "camera_fps.h"
@@ -44,16 +43,18 @@ void camera_session_snapshot_resume(uint8_t resume_preview)
     camera_capture_snapshot_done(camera_session_ready() && resume_preview);
 }
 
-uint8_t camera_service_native_entry_available(void)
+uint8_t camera_service_control_available(void)
 {
     return s_preview_owner != CAMERA_PREVIEW_CLIENT && camera_capture_control_available();
 }
 
 hk_result_t camera_service_enter_begin(uint8_t qr_mode, uint8_t qvga_mode, uint8_t ok_is_down)
 {
-    if(!camera_service_native_entry_available())
+    if(!camera_service_control_available())
         return HK_ERR_BUSY;
     camera_service_ide_stop();
+    if(!camera_capture_control_available())
+        return HK_ERR_BUSY;
     s_blocks_sd_poll = 1U;
     camera_session_set_qr_mode(qr_mode);
     camera_session_set_qvga_mode(qvga_mode);
@@ -93,6 +94,11 @@ uint8_t camera_service_start(void)
 
     if(camera_session_initialized())
         return camera_session_ready();
+    if(!camera_capture_control_available())
+    {
+        camera_session_set_fail_reason("DVP BUSY");
+        return 0;
+    }
 
     requested = camera_session_qr_mode() ? CAMERA_SIZE_640X480 :
         (camera_session_qvga_mode() ? CAMERA_SIZE_320X240 : camera_service_size());
@@ -201,7 +207,6 @@ static void camera_service_preview_stop(camera_preview_owner_t owner)
         return;
     s_preview_owner = CAMERA_PREVIEW_NONE;
     camera_session_suspend_control();
-    hal_dvp_output_display(0U);
     camera_service_clear_mode();
 }
 
@@ -231,7 +236,8 @@ hk_result_t camera_service_client_start(void)
         return HK_OK;
     }
     camera_service_ide_stop();
-    if(camera_session_initialized() || s_preview_owner != CAMERA_PREVIEW_NONE)
+    if(camera_session_initialized() || s_preview_owner != CAMERA_PREVIEW_NONE ||
+       !camera_capture_control_available())
         return HK_ERR_BUSY;
     return camera_service_preview_start(CAMERA_PREVIEW_CLIENT) ? HK_OK : HK_ERR_IO;
 }
@@ -257,8 +263,6 @@ void camera_stop(void)
     if(camera_session_initialized())
     {
         camera_fps_log_summary(camera_log_prefix(), camera_session_width(), camera_session_height());
-        hal_dvp_output_display(0);
-        hal_dvp_output_ai(0);
         camera_session_mark_stopped();
         camera_capture_reset_session();
         camera_input_cancel();

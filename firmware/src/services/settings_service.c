@@ -235,15 +235,6 @@ external_link_uart_speed_t settings_external_link_uart_speed(void)
     return g_external_link_uart_speed;
 }
 
-uint32_t settings_external_link_uart_baud(void)
-{
-    if(g_external_link_uart_speed == EXTERNAL_LINK_UART_SPEED_9600)
-        return 9600U;
-    if(g_external_link_uart_speed == EXTERNAL_LINK_UART_SPEED_1000000)
-        return 1000000U;
-    return 115200U;
-}
-
 void settings_set_external_link_uart_speed(external_link_uart_speed_t speed)
 {
     g_external_link_uart_speed = speed < EXTERNAL_LINK_UART_SPEED_COUNT ?

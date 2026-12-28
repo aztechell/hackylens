@@ -16,6 +16,6 @@ static inline hk_result_t app_service_context(const hk_app_context_t *ctx,
 
 void app_camera_retire(void);
 void app_data_retire(void);
-hk_result_t app_audio_retire(void);
+hk_result_t app_audio_retire(hk_deadline_t deadline);
 
 #endif

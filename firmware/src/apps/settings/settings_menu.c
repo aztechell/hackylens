@@ -190,12 +190,16 @@ static uint8_t settings_app_write(void *context, uint16_t id, int32_t value)
         settings_set_external_link_connector((external_link_connector_t)value);
         break;
     case ITEM_CONNECTION:
+        if(external_link_service_set_config((external_link_transport_t)value,
+                                           settings_external_link_uart_speed()) != HK_OK)
+            return 0U;
         settings_set_external_link_transport((external_link_transport_t)value);
-        external_link_service_set_transport(settings_external_link_transport());
         break;
     case ITEM_UART_SPEED:
+        if(external_link_service_set_config(settings_external_link_transport(),
+                                           (external_link_uart_speed_t)value) != HK_OK)
+            return 0U;
         settings_set_external_link_uart_speed((external_link_uart_speed_t)value);
-        external_link_service_set_uart_baud(settings_external_link_uart_baud());
         break;
     case ITEM_AUTOSTART:
         if(!autostart_write(context, value))

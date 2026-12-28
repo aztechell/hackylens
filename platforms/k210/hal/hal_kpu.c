@@ -1,4 +1,5 @@
 #include "hal_kpu.h"
+#include "hal_time.h"
 
 #include <string.h>
 
@@ -8,10 +9,14 @@
 #include <plic.h>
 #include <sysctl.h>
 
+#define HAL_KPU_DMA_STOP_US 2000U
+#define HAL_KPU_DMA_STOP_POLLS 4096U
+
 static kpu_model_context_t g_contexts[HAL_KPU_MODEL_SLOTS];
 static hal_kpu_done_callback_t g_done_callback;
 static void *g_done_userdata;
 static volatile uint8_t g_running_slot;
+static volatile uint8_t g_quarantined;
 static uint8_t g_loaded_slots;
 
 static void hal_kpu_prepare(void)
@@ -97,6 +102,8 @@ static void hal_kpu_done(void *userdata)
     void *callback_userdata = g_done_userdata;
 
     (void)userdata;
+    if(g_quarantined)
+        return;
     g_running_slot = 0U;
     if(callback)
         callback(callback_userdata);
@@ -182,25 +189,44 @@ uint8_t hal_kpu_is_loaded(uint8_t slot)
 
 hal_kpu_stop_result_t hal_kpu_stop_and_reset(uint8_t slot)
 {
-    if(!hal_kpu_slot_busy(slot))
-        return HAL_KPU_STOP_NOT_RUNNING;
+    const unsigned long irq_state = clear_csr(mstatus, MSTATUS_MIE);
+    hal_kpu_stop_result_t result = HAL_KPU_STOP_NOT_RUNNING;
 
-    /* KPU inference can complete through either the AI interrupt or the
-       input/output DMA channel.  Stop both sources while machine interrupts
-       are masked, remove their callbacks, then reset the AI peripheral before
-       allowing the model and input memory to be released. */
-    sysctl_disable_irq();
-    dmac_disable_channel_interrupt(DMAC_CHANNEL5);
-    dmac_channel_disable(DMAC_CHANNEL5);
-    dmac_irq_unregister(DMAC_CHANNEL5);
-    plic_irq_disable(IRQN_AI_INTERRUPT);
-    plic_irq_unregister(IRQN_AI_INTERRUPT);
-    sysctl_reset(SYSCTL_RESET_AI);
-    g_done_callback = NULL;
-    g_done_userdata = NULL;
-    g_running_slot = 0U;
-    sysctl_enable_irq();
-    return HAL_KPU_STOP_OK;
+    if(hal_kpu_slot_busy(slot))
+        result = HAL_KPU_STOP_FAILED;
+    if(result == HAL_KPU_STOP_FAILED && !g_quarantined)
+    {
+        g_quarantined = 1U;
+        plic_irq_disable(IRQN_AI_INTERRUPT);
+        plic_irq_disable(IRQN_DMA5_INTERRUPT);
+        dmac_irq_unregister(DMAC_CHANNEL5);
+        plic_irq_unregister(IRQN_AI_INTERRUPT);
+        g_done_callback = NULL;
+        g_done_userdata = NULL;
+        if(!dmac_is_idle(DMAC_CHANNEL5))
+        {
+            const uint64_t channel = UINT64_C(1) << DMAC_CHANNEL5;
+            dmac->chen = (channel << 32U) | (channel << 40U);
+            dmac_channel_disable(DMAC_CHANNEL5);
+        }
+        const uint64_t start = hal_time_us();
+        for(unsigned polls = 0U; polls < HAL_KPU_DMA_STOP_POLLS && !dmac_is_idle(DMAC_CHANNEL5) &&
+                               hal_time_us() - start < HAL_KPU_DMA_STOP_US; ++polls)
+            ;
+        if(dmac_is_idle(DMAC_CHANNEL5))
+        {
+            dmac->channel[DMAC_CHANNEL5].intclear = UINT32_MAX;
+            /* A K210 AI reset during execution on core 1 can disrupt its
+               instruction fetch. Accessing the KPU after a reset can also
+               stall the bus. Stop its clock only after DMA5 is idle and
+               keep the slot and its buffers quarantined until reboot. */
+            sysctl_clock_disable(SYSCTL_CLOCK_AI);
+            __sync_synchronize();
+        }
+    }
+    if(irq_state & MSTATUS_MIE)
+        (void)set_csr(mstatus, MSTATUS_MIE);
+    return result;
 }
 
 uint8_t hal_kpu_model_unload(uint8_t slot)

@@ -43,6 +43,11 @@ static uint32_t g_bad_frames;
 static uint32_t g_rx_bytes;
 static uint32_t g_uart_baud = 115200U;
 static const hk_external_link_t *g_borrower;
+static const uint32_t s_uart_baud[] = {
+    [EXTERNAL_LINK_UART_SPEED_9600] = 9600U,
+    [EXTERNAL_LINK_UART_SPEED_115200] = 115200U,
+    [EXTERNAL_LINK_UART_SPEED_1000000] = 1000000U,
+};
 
 #define EXTERNAL_LINK_SERVICE_UART_RESPONSE_TIMEOUT_US UINT64_C(1000000)
 #define EXTERNAL_LINK_SERVICE_UART_TURNAROUND_US UINT64_C(1000)
@@ -144,11 +149,11 @@ static void handle_uart_message(const hk_link_message_t *message)
         EXTERNAL_LINK_SERVICE_UART_TURNAROUND_US;
 }
 
-static hk_result_t service_configure(void)
+static hk_result_t service_configure(external_link_transport_t transport, uint32_t uart_baud)
 {
     if((g_link.service == NULL))
         return HK_ERR_STALE_HANDLE;
-    if(g_transport == EXTERNAL_LINK_I2C)
+    if(transport == EXTERNAL_LINK_I2C)
     {
         const hk_external_link_i2c_target_config_t config = {
             sizeof(hk_external_link_i2c_target_config_t),
@@ -163,13 +168,13 @@ static hk_result_t service_configure(void)
         const hk_external_link_uart_config_t config = {
             sizeof(hk_external_link_uart_config_t),
             HK_EXTERNAL_LINK_UART_CONFIG_VERSION,
-            g_uart_baud, 0U,
+            uart_baud, 0U,
         };
         return hk_external_link_configure_uart(&g_link, &config);
     }
 }
 
-static hk_result_t service_acquire(void)
+static hk_result_t service_acquire(external_link_transport_t transport, uint32_t uart_baud)
 {
     uint64_t features;
     hk_result_t result;
@@ -182,7 +187,7 @@ static hk_result_t service_acquire(void)
     result = hk_external_link_open(
         hk_external_link_service(), features, &g_link);
     if(result == HK_OK)
-        result = service_configure();
+        result = service_configure(transport, uart_baud);
     if(result != HK_OK && (g_link.service != NULL))
     {
         (void)hk_external_link_retire(
@@ -222,18 +227,22 @@ static const char *link_pin_labels(void)
 
 void external_link_service_init(external_link_transport_t transport)
 {
+    external_link_uart_speed_t speed = settings_external_link_uart_speed();
+    if((unsigned)speed >= EXTERNAL_LINK_UART_SPEED_COUNT)
+        speed = EXTERNAL_LINK_UART_SPEED_115200;
     memset(&g_uart_storage, 0, sizeof(g_uart_storage));
     (void)hk_external_link_retire(&g_link, HK_DEADLINE_IMMEDIATE);
     g_uart_operation = HK_EXTERNAL_LINK_OP_NONE;
     g_uart_response_length = 0U;
     g_uart_response_not_before = 0U;
-    g_uart_baud = settings_external_link_uart_baud();
+    g_transport = transport == EXTERNAL_LINK_I2C ? EXTERNAL_LINK_I2C : EXTERNAL_LINK_UART;
+    g_uart_baud = s_uart_baud[speed];
     g_borrower = NULL;
 #ifdef IO_EXTERNAL_SPMOD_UART_R
     g_connector = settings_external_link_connector();
     hk_board_ops.external_connector_select(g_connector);
 #endif
-    external_link_service_set_transport(transport);
+    (void)external_link_service_set_config(g_transport, speed);
 }
 
 uint8_t external_link_service_has_connector_choice(void)
@@ -251,22 +260,22 @@ hk_result_t external_link_service_set_connector(external_link_connector_t connec
        connector != EXTERNAL_LINK_CONNECTOR_ALTERNATE)
         return HK_ERR_INVALID_ARGUMENT;
 #ifdef IO_EXTERNAL_SPMOD_UART_R
-    if(connector == g_connector)
-        return HK_OK;
     if(g_borrower)
         return HK_ERR_BUSY;
+    if(connector == g_connector)
+        return HK_OK;
     service_cancel_uart();
     hk_result_t result = hk_external_link_retire(&g_link, HK_DEADLINE_IMMEDIATE);
     if(result != HK_OK)
         return result;
     hk_board_ops.external_connector_select(connector);
-    result = service_acquire();
+    result = service_acquire(g_transport, g_uart_baud);
     if(result == HK_OK)
         g_connector = connector;
     else
     {
         hk_board_ops.external_connector_select(g_connector);
-        (void)service_acquire();
+        (void)service_acquire(g_transport, g_uart_baud);
     }
     return result;
 #else
@@ -274,38 +283,47 @@ hk_result_t external_link_service_set_connector(external_link_connector_t connec
 #endif
 }
 
-void external_link_service_set_transport(external_link_transport_t transport)
+hk_result_t external_link_service_set_config(external_link_transport_t transport,
+                                             external_link_uart_speed_t speed)
 {
-    uint8_t already_acquired = (g_link.service != NULL);
-
-    g_transport = transport == EXTERNAL_LINK_I2C ?
-        EXTERNAL_LINK_I2C : EXTERNAL_LINK_UART;
-    service_cancel_uart();
+    if((transport != EXTERNAL_LINK_I2C && transport != EXTERNAL_LINK_UART) ||
+       (unsigned)speed >= EXTERNAL_LINK_UART_SPEED_COUNT)
+        return HK_ERR_INVALID_ARGUMENT;
     if(g_borrower)
-        return;
-    if(service_acquire() != HK_OK ||
-       (already_acquired && service_configure() != HK_OK))
-        return;
+        return HK_ERR_BUSY;
+
+    const uint32_t baud = s_uart_baud[speed];
+    if(g_link.service && transport == EXTERNAL_LINK_I2C && g_transport == transport)
+    {
+        g_uart_baud = baud;
+        return HK_OK;
+    }
+
+    service_cancel_uart();
+    hk_result_t result;
+    if(g_link.service)
+    {
+        result = service_configure(transport, baud);
+        if(result != HK_OK && service_configure(g_transport, g_uart_baud) != HK_OK)
+            (void)hk_external_link_retire(&g_link, HK_DEADLINE_IMMEDIATE);
+    }
+    else
+        result = service_acquire(transport, baud);
+    if(result != HK_OK)
+        return result;
+
+    g_transport = transport;
+    g_uart_baud = baud;
     if(g_transport == EXTERNAL_LINK_I2C)
         printf("[LINK] I2C slave 0x32 %s\r\n", link_pin_labels());
     else
         printf("[LINK] UART1 %u %s\r\n", (unsigned)g_uart_baud, link_pin_labels());
+    return HK_OK;
 }
 
 external_link_transport_t external_link_service_transport(void)
 {
     return g_transport;
-}
-
-void external_link_service_set_uart_baud(uint32_t baud)
-{
-    if(baud != 9600U && baud != 115200U && baud != 1000000U)
-        baud = 115200U;
-    g_uart_baud = baud;
-    service_cancel_uart();
-    if(g_transport == EXTERNAL_LINK_UART && !g_borrower &&
-       (g_link.service != NULL))
-        (void)service_configure();
 }
 
 uint32_t external_link_service_uart_baud(void)
@@ -330,7 +348,7 @@ hk_result_t external_link_service_claim(uint64_t features, hk_external_link_t *s
     if(result == HK_OK)
         g_borrower = session;
     else
-        (void)service_acquire();
+        (void)service_acquire(g_transport, g_uart_baud);
     return result;
 }
 
@@ -339,7 +357,7 @@ void external_link_service_restore(const hk_external_link_t *session)
     if(!session || session != g_borrower || session->service)
         return;
     g_borrower = NULL;
-    (void)service_acquire();
+    (void)service_acquire(g_transport, g_uart_baud);
 }
 
 void external_link_service_tick(void)
@@ -348,7 +366,7 @@ void external_link_service_tick(void)
 
     if(g_borrower)
         return;
-    if(service_acquire() != HK_OK)
+    if(service_acquire(g_transport, g_uart_baud) != HK_OK)
         return;
     if(g_transport == EXTERNAL_LINK_UART)
     {
@@ -448,7 +466,7 @@ void external_link_service_tick(void)
         if(result != HK_OK)
         {
             g_bad_frames++;
-            (void)service_configure();
+            (void)service_configure(g_transport, g_uart_baud);
             return;
         }
         if(event.type == HK_EXTERNAL_LINK_TARGET_EVENT_WRITE)
@@ -497,34 +515,40 @@ void external_link_service_format_info(char *line, size_t line_size)
     }
 }
 
+static uint8_t debug_config_result(hk_result_t result)
+{
+    if(result == HK_OK)
+    {
+        char line[128];
+        external_link_service_format_info(line, sizeof(line));
+        debug_console_write_text(line);
+    }
+    else
+        debug_console_write_text(result == HK_ERR_BUSY ? "HKLINK ERROR BUSY\r\n" :
+                                 "HKLINK ERROR configuration\r\n");
+    return 1U;
+}
+
 uint8_t external_link_service_handle_debug_command(const char *command)
 {
-    char line[128];
     external_link_transport_t transport;
     external_link_uart_speed_t speed;
 
     if(str_eq_ci(command, "HKLINKINFO"))
-    {
-        external_link_service_format_info(line, sizeof(line));
-        debug_console_write_text(line);
-        return 1U;
-    }
+        return debug_config_result(HK_OK);
 #ifdef IO_EXTERNAL_SPMOD_UART_R
     uint8_t spmod = str_eq_ci(command, "HKLINKSPMOD");
     if(spmod || str_eq_ci(command, "HKLINKGROVE"))
     {
         external_link_connector_t connector = spmod ?
             EXTERNAL_LINK_CONNECTOR_ALTERNATE : EXTERNAL_LINK_CONNECTOR_DEFAULT;
-        if(external_link_service_set_connector(connector) != HK_OK)
-            debug_console_write_text("HKLINK ERROR connector\r\n");
-        else
+        const hk_result_t result = external_link_service_set_connector(connector);
+        if(result == HK_OK)
         {
             settings_set_external_link_connector(connector);
             settings_mark_dirty(1U);
-            external_link_service_format_info(line, sizeof(line));
-            debug_console_write_text(line);
         }
-        return 1U;
+        return debug_config_result(result);
     }
 #endif
     if(str_eq_ci(command, "HKLINK9600"))
@@ -537,28 +561,24 @@ uint8_t external_link_service_handle_debug_command(const char *command)
         speed = EXTERNAL_LINK_UART_SPEED_COUNT;
 
     if(speed < EXTERNAL_LINK_UART_SPEED_COUNT)
+        transport = EXTERNAL_LINK_UART;
+    else
     {
-        settings_set_external_link_uart_speed(speed);
-        settings_set_external_link_transport(EXTERNAL_LINK_UART);
-        settings_mark_dirty(1U);
-        external_link_service_set_uart_baud(settings_external_link_uart_baud());
-        external_link_service_set_transport(EXTERNAL_LINK_UART);
-        external_link_service_format_info(line, sizeof(line));
-        debug_console_write_text(line);
-        return 1U;
+        speed = settings_external_link_uart_speed();
+        if(str_eq_ci(command, "HKLINKUART"))
+            transport = EXTERNAL_LINK_UART;
+        else if(str_eq_ci(command, "HKLINKI2C"))
+            transport = EXTERNAL_LINK_I2C;
+        else
+            return 0U;
     }
 
-    if(str_eq_ci(command, "HKLINKUART"))
-        transport = EXTERNAL_LINK_UART;
-    else if(str_eq_ci(command, "HKLINKI2C"))
-        transport = EXTERNAL_LINK_I2C;
-    else
-        return 0U;
-
-    settings_set_external_link_transport(transport);
-    settings_mark_dirty(1U);
-    external_link_service_set_transport(transport);
-    external_link_service_format_info(line, sizeof(line));
-    debug_console_write_text(line);
-    return 1U;
+    const hk_result_t result = external_link_service_set_config(transport, speed);
+    if(result == HK_OK)
+    {
+        settings_set_external_link_uart_speed(speed);
+        settings_set_external_link_transport(transport);
+        settings_mark_dirty(1U);
+    }
+    return debug_config_result(result);
 }

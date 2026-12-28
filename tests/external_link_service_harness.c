@@ -50,6 +50,10 @@ static hk_external_link_target_event_t s_target_event;
 static uint8_t s_target_rx[HK_LINK_MAX_FRAME];
 static uint8_t s_target_tx[HK_LINK_MAX_FRAME];
 static uint32_t s_target_tx_size;
+static unsigned s_setting_writes;
+static uint8_t s_fail_uart_config;
+static external_link_uart_speed_t s_saved_speed = EXTERNAL_LINK_UART_SPEED_115200;
+static char s_debug_line[128];
 
 #ifdef IO_EXTERNAL_SPMOD_UART_R
 static uint8_t s_fail_next_open;
@@ -149,6 +153,11 @@ hk_result_t hk_external_link_configure_uart(
         config->baud != 1000000U))
         return HK_ERR_INVALID_ARGUMENT;
     s_uart_configs++;
+    if(s_fail_uart_config)
+    {
+        s_fail_uart_config = 0U;
+        return HK_ERR_IO;
+    }
     return HK_OK;
 }
 
@@ -186,7 +195,7 @@ hk_result_t hk_external_link_i2c_probe(const hk_external_link_t *handle, uint8_t
 static int test_scan_restore(void)
 {
     external_link_scan_t scan = {0};
-    external_link_service_set_transport(EXTERNAL_LINK_I2C);
+    CHECK(external_link_service_set_config(EXTERNAL_LINK_I2C, EXTERNAL_LINK_UART_SPEED_115200) == HK_OK);
     uint32_t before = s_target_configs;
     external_link_scan_start(&scan);
     CHECK(scan.result == HK_PENDING && scan.link.service && before == s_target_configs);
@@ -333,24 +342,27 @@ hk_result_t hk_external_link_i2c_target_preload_response(
     return HK_OK;
 }
 
-uint32_t settings_external_link_uart_baud(void)
+external_link_uart_speed_t settings_external_link_uart_speed(void)
 {
-    return 115200U;
+    return s_saved_speed;
 }
 
 void settings_set_external_link_transport(external_link_transport_t transport)
 {
     (void)transport;
+    s_setting_writes++;
 }
 
 void settings_set_external_link_uart_speed(external_link_uart_speed_t speed)
 {
-    (void)speed;
+    s_saved_speed = speed;
+    s_setting_writes++;
 }
 
 void settings_mark_dirty(uint8_t immediate)
 {
     (void)immediate;
+    s_setting_writes++;
 }
 
 uint8_t str_eq_ci(const char *left, const char *right)
@@ -360,7 +372,7 @@ uint8_t str_eq_ci(const char *left, const char *right)
 
 void debug_console_write_text(const char *text)
 {
-    (void)text;
+    (void)snprintf(s_debug_line, sizeof(s_debug_line), "%s", text);
 }
 
 static int check_i2c_vision_results(void)
@@ -526,18 +538,18 @@ int main(void)
     memcpy(s_uart_rx + ping_size, ping2, ping2_size);
     s_uart_rx_size = (uint32_t)(ping_size + ping2_size);
     external_link_service_tick();
-    external_link_service_set_uart_baud(9600U);
+    CHECK(external_link_service_set_config(EXTERNAL_LINK_UART, EXTERNAL_LINK_UART_SPEED_9600) == HK_OK);
     CHECK(s_cancel_calls == 0U);
     for(unsigned i = 0U; i < 4U; ++i) external_link_service_tick();
     CHECK(s_uart_tx_count == 5U);
-    external_link_service_set_uart_baud(115200U);
+    CHECK(external_link_service_set_config(EXTERNAL_LINK_UART, EXTERNAL_LINK_UART_SPEED_115200) == HK_OK);
 
     memcpy(s_uart_rx, ping, ping_size);
     memcpy(s_uart_rx + ping_size, ping2, ping2_size);
     s_uart_rx_size = (uint32_t)(ping_size + ping2_size);
     external_link_service_tick();
-    external_link_service_set_transport(EXTERNAL_LINK_I2C);
-    external_link_service_set_transport(EXTERNAL_LINK_UART);
+    CHECK(external_link_service_set_config(EXTERNAL_LINK_I2C, EXTERNAL_LINK_UART_SPEED_115200) == HK_OK);
+    CHECK(external_link_service_set_config(EXTERNAL_LINK_UART, EXTERNAL_LINK_UART_SPEED_115200) == HK_OK);
     for(unsigned i = 0U; i < 4U; ++i) external_link_service_tick();
     CHECK(s_uart_tx_count == 5U);
 
@@ -552,7 +564,7 @@ int main(void)
     for(unsigned i = 0U; i < 4U; ++i) external_link_service_tick();
     CHECK(s_uart_tx_count == 5U);
 
-    external_link_service_set_transport(EXTERNAL_LINK_I2C);
+    CHECK(external_link_service_set_config(EXTERNAL_LINK_I2C, EXTERNAL_LINK_UART_SPEED_115200) == HK_OK);
     CHECK(s_target_configs >= 1U);
     memcpy(s_target_rx, ping, ping_size);
     s_target_event = (hk_external_link_target_event_t){
@@ -569,6 +581,17 @@ int main(void)
     const uint32_t target_configs = s_target_configs;
     CHECK(external_link_service_claim(HK_EXTERNAL_LINK_FEATURE_UART, &borrower) == HK_OK);
     CHECK(external_link_service_claim(HK_EXTERNAL_LINK_FEATURE_UART, &other) == HK_ERR_BUSY);
+    const unsigned writes = s_setting_writes;
+    CHECK(external_link_service_handle_debug_command("HKLINKUART"));
+    CHECK(strcmp(s_debug_line, "HKLINK ERROR BUSY\r\n") == 0);
+    CHECK(external_link_service_handle_debug_command("HKLINK9600"));
+    CHECK(strcmp(s_debug_line, "HKLINK ERROR BUSY\r\n") == 0);
+    CHECK(external_link_service_transport() == EXTERNAL_LINK_I2C);
+    CHECK(external_link_service_uart_baud() == 115200U);
+    CHECK(s_setting_writes == writes);
+    external_link_scan_t blocked_scan = {0};
+    external_link_scan_start(&blocked_scan);
+    CHECK(blocked_scan.result == HK_ERR_BUSY && !blocked_scan.link.service && !s_probe_calls);
     external_link_service_restore(&other);
     external_link_service_restore(&borrower);
     CHECK(s_target_configs == target_configs);
@@ -582,6 +605,19 @@ int main(void)
     CHECK(!borrower.service && s_target_configs == target_configs + 2U);
     CHECK(s_acquires >= 2U && s_target_configs >= 2U);
     CHECK(s_cancel_calls == 0U);
+
+    s_fail_uart_config = 1U;
+    CHECK(external_link_service_handle_debug_command("HKLINK9600"));
+    CHECK(strcmp(s_debug_line, "HKLINK ERROR configuration\r\n") == 0);
+    CHECK(external_link_service_transport() == EXTERNAL_LINK_I2C);
+    CHECK(external_link_service_uart_baud() == 115200U && s_setting_writes == writes);
+    CHECK(s_target_configs == target_configs + 3U);
+
+    CHECK(external_link_service_handle_debug_command("HKLINK9600"));
+    CHECK(strstr(s_debug_line, "HKLINKINFO mode=UART") && strstr(s_debug_line, "uart=9600 "));
+    CHECK(external_link_service_uart_baud() == 9600U && s_saved_speed == EXTERNAL_LINK_UART_SPEED_9600);
+    CHECK(external_link_service_handle_debug_command("HKLINK115200"));
+    CHECK(external_link_service_handle_debug_command("HKLINKI2C"));
 #ifdef IO_EXTERNAL_SPMOD_UART_R
     char info[128];
     s_fail_uart_open = 0U;

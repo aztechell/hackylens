@@ -17,7 +17,7 @@ class CameraStreamLeaseTests(unittest.TestCase):
         compiler = os.environ.get("CC") or shutil.which("gcc") or shutil.which("cc")
         self.assertIsNotNone(compiler, "host C compiler is required")
         methods = (
-            ("firmware/src/services/camera_session.c", "camera_service_native_entry_available"),
+            ("firmware/src/services/camera_session.c", "camera_service_control_available"),
             ("firmware/src/services/camera_session_state.c", "camera_service_toggle_colorbar"),
             ("firmware/src/runtime/firmware_startup.c", "firmware_app_enter"),
         )
@@ -57,6 +57,7 @@ class CameraStreamLeaseTests(unittest.TestCase):
                     f"-I{temp}",
                     str(ROOT / "tests" / "camera_stream_lease_harness.c"),
                     str(ROOT / "firmware" / "src" / "services" / "camera_capture.c"),
+                    str(ROOT / "firmware" / "src" / "services" / "resource_cleanup.c"),
                     str(ROOT / "firmware" / "src" / "core" / "shared_buffer.c"),
                     str(ROOT / "tests" / "hal_shared_buffer_fake.c"),
                     "-o", str(executable),

@@ -293,7 +293,6 @@ uint8_t hal_external_uart_stop(uint64_t deadline_us)
 {
     if(!g_uart_active && !g_uart_stop_pending)
         return 1U;
-    const uint8_t was_active = g_uart_active;
     const uint64_t deadline = dma_stop_deadline(deadline_us);
     g_uart_active = 0U;
     g_uart_receive = NULL;
@@ -303,7 +302,8 @@ uint8_t hal_external_uart_stop(uint64_t deadline_us)
     g_uart_stop_pending = !rx_idle || !tx_idle;
     g_uart_tx_pending = 0U;
     g_uart_tx_drained_at = 0U;
-    if(was_active)
+    /* Resetting UART while DMA is active can strand its handshake. */
+    if(!g_uart_stop_pending)
         uart_init(UART_DEVICE_1);
     return !g_uart_stop_pending;
 }

@@ -5,6 +5,7 @@
 #include "../config/camera_config.h"
 #include "../drivers/camera_stream.h"
 #include "hal_time.h"
+#include "resource_cleanup.h"
 
 static uint8_t g_camera_frame_timeout_shown;
 static uint8_t g_camera_frame_timeout_event;
@@ -44,6 +45,8 @@ void camera_capture_reset_session(void)
     g_snapshot_frame.lease_id = 0;
     g_snapshot_frame.sequence = 0;
     camera_stream_stop();
+    if(!camera_stream_poll_retirement())
+        (void)resource_cleanup_schedule(RESOURCE_CLEANUP_DVP, camera_stream_poll_retirement);
     g_camera_frame_timeout_shown = 0;
     g_camera_frame_timeout_event = 0;
     g_camera_wait_started_us = 0;
@@ -207,5 +210,6 @@ const uint16_t *camera_capture_snapshot_pixels(void)
 
 uint8_t camera_capture_control_available(void)
 {
-    return !g_snapshot_frame.lease_id && !camera_stream_has_leases();
+    return camera_stream_poll_retirement() && !g_snapshot_frame.lease_id &&
+           !camera_stream_has_leases();
 }

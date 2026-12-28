@@ -8,7 +8,8 @@
 /*
  * One camera/KPU application is active at a time. This shared planar RGB888
  * slot avoids permanently reserving a separate 230 KiB DVP input in every
- * feature module.
+ * feature module. A direct conversion retains the slot until DVP completion,
+ * including after cancellation or release of the software owner.
  */
 uint8_t *camera_ai_input_acquire(const void *owner,
                                  uint16_t width,

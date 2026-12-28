@@ -10,7 +10,6 @@
 #include "../drivers/camera_sensor.h"
 #include "hal_dvp.h"
 #include "camera_fps.h"
-#include "camera_capture.h"
 #include "camera_session.h"
 #include "internal/camera_session_state.h"
 
@@ -52,7 +51,7 @@ void camera_debug_format_probe(char *line, size_t line_size, const char *screen)
     uint16_t pid;
     uint8_t ok;
 
-    if(!camera_capture_control_available())
+    if(!camera_service_control_available())
     {
         snprintf(line, line_size, "HKCAMPROBE screen=%s ERR BUSY\r\n", screen);
         return;
@@ -60,7 +59,15 @@ void camera_debug_format_probe(char *line, size_t line_size, const char *screen)
     uint8_t resume = camera_service_capture_ready();
     uint8_t restart = camera_session_initialized();
     /* Reinitialization resets DVP: retire the capture through its session owner. */
-    if(restart) camera_session_suspend_control();
+    if(restart)
+    {
+        camera_session_suspend_control();
+        if(!camera_service_control_available())
+        {
+            snprintf(line, line_size, "HKCAMPROBE screen=%s ERR BUSY\r\n", screen);
+            return;
+        }
+    }
     hk_result_t result = camera_sensor_init_bus(&actual_xclk, &actual_sccb);
     if(result == HK_OK) result = camera_sensor_probe_id(&mid, &pid);
     if(result != HK_OK)

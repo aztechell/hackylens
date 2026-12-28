@@ -16,11 +16,13 @@ static uint32_t *g_dma_rx_words;
 static uint32_t g_dma_held_word = UINT32_MAX;
 static size_t g_dma_count;
 static uint8_t g_dma_busy;
+static uint8_t g_hold_uart_tx_dma;
 static int g_dma_request = -1;
 static uint8_t g_dma_aborted;
 volatile uart_t *uart[1] = {&g_uart};
 volatile i2c_t *i2c[1] = {&g_i2c};
 static uint8_t g_uart_rx_busy;
+static unsigned g_uart_reset_calls;
 static uint8_t g_uart_rx_selected;
 static uint32_t *g_uart_rx_dma_words;
 static uint32_t g_uart_held_word = UINT32_MAX;
@@ -105,6 +107,8 @@ void dmac_channel_disable(int channel)
         return;
     }
     g_dma_aborted = 1U;
+    if(g_dma_request == SYSCTL_DMA_SELECT_UART1_TX_REQ && g_hold_uart_tx_dma)
+        return;
     if(g_dma_request == SYSCTL_DMA_SELECT_I2C0_RX_REQ &&
        g_dma_held_word != UINT32_MAX)
     {
@@ -352,6 +356,24 @@ int main(void)
     require_true(!g_uart_rx_busy && !hal_external_uart_collect_rx(),
                  "UART stop must release the RX DMA channel");
 
+    require_true(hal_external_uart_init(1200U, receive_uart_byte, NULL) &&
+                 hal_external_uart_send_ready(data, 8U) == 8U,
+                 "slow UART must have an active transfer before stop");
+    const unsigned resets = g_uart_reset_calls;
+    g_hold_uart_tx_dma = 1U;
+    require_true(!hal_external_uart_stop(0U) && g_dma_busy && !g_uart_rx_busy &&
+                 g_uart_reset_calls == resets,
+                 "a stop with busy TX DMA must preserve the UART handshake");
+    require_true(hal_external_uart_send_ready(data, 1U) == 0U &&
+                 !hal_external_uart_stop(0U) && g_uart_reset_calls == resets,
+                 "a pending stop must block new writes and allow a safe retry");
+    g_hold_uart_tx_dma = 0U;
+    g_dma_busy = 0U;
+    require_true(hal_external_uart_stop(0U) && g_uart_reset_calls == resets + 1U,
+                 "a retry after DMA idles must reset UART once");
+    require_true(hal_external_uart_stop(0U) && g_uart_reset_calls == resets + 1U,
+                 "repeated stop must leave the retired UART alone");
+
     for(size_t i = 0U; i < sizeof(faster_uart_rates) / sizeof(faster_uart_rates[0]); ++i)
     {
         hal_external_uart_init(faster_uart_rates[i].baud, receive_uart_byte, NULL);
@@ -475,7 +497,11 @@ int main(void)
 
 void board_external_link_uart_pins(void) {}
 void board_external_link_i2c_pins(void) {}
-void uart_init(int device) { (void)device; }
+void uart_init(int device)
+{
+    (void)device;
+    g_uart_reset_calls++;
+}
 
 void uart_configure(int device, uint32_t baud, int width,
                     int stop, int parity)

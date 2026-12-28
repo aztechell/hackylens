@@ -164,8 +164,8 @@ static mp_obj_t binding_display_text(size_t count, const mp_obj_t *args)
     size_t text_length;
     const char *text;
 
-    arguments[0] = binding_uint(args[0], 319U);
-    arguments[1] = binding_uint(args[1], 239U);
+    arguments[0] = binding_uint(args[0], UINT16_MAX);
+    arguments[1] = binding_uint(args[1], UINT16_MAX);
     arguments[2] = count >= 4U ? binding_uint(args[3], 0xFFFFU) : 0xFFFFU;
     arguments[3] = count >= 5U ? binding_uint(args[4], 0xFFFFU) : 0U;
     text = (const char *)mp_obj_str_get_data(args[2], &text_length);
@@ -182,10 +182,10 @@ static mp_obj_t binding_display_rect(size_t count, const mp_obj_t *args)
 {
     uint32_t arguments[6] = {0};
 
-    arguments[0] = binding_uint(args[0], 319U);
-    arguments[1] = binding_uint(args[1], 239U);
-    arguments[2] = binding_uint(args[2], 320U);
-    arguments[3] = binding_uint(args[3], 240U);
+    arguments[0] = binding_uint(args[0], UINT16_MAX);
+    arguments[1] = binding_uint(args[1], UINT16_MAX);
+    arguments[2] = binding_uint(args[2], UINT16_MAX);
+    arguments[3] = binding_uint(args[3], UINT16_MAX);
     arguments[4] = binding_uint(args[4], 0xFFFFU);
     arguments[5] = count >= 6U && mp_obj_is_true(args[5]);
     (void)binding_call(MICROPYTHON_BINDING_OP_DISPLAY_RECT, arguments,

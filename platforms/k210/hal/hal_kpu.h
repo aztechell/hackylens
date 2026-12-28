@@ -34,6 +34,7 @@ int hal_kpu_get_output(uint8_t slot, uint32_t index, const uint8_t **output, siz
 uint8_t hal_kpu_is_busy(void);
 uint8_t hal_kpu_slot_busy(uint8_t slot);
 uint8_t hal_kpu_is_loaded(uint8_t slot);
+/* A failed hardware stop retains the slot and blocks new KPU use until reboot. */
 hal_kpu_stop_result_t hal_kpu_stop_and_reset(uint8_t slot);
 uint8_t hal_kpu_model_unload(uint8_t slot);
 
