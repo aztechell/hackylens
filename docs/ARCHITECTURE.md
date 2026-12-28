@@ -1,6 +1,6 @@
 # Architecture
 
-HackyLens 1.0.0 is modular firmware built from common `firmware/src` layers,
+HackyLens 1.1.0 is modular firmware built from common `firmware/src` layers,
 the selected `boards/<id>` BSP, and the K210 HAL/startup under `platforms/k210`.
 
 HackyLens implements both development routes of the
@@ -391,7 +391,7 @@ The [Maix Cube board guide](MAIX_CUBE.md) covers its fifteen-app build,
 including RECORDER, ACCELEROMETER and WAV playback in FILES. ACCELEROMETER
 and MicroPython share the read-only sensor binding. The board provider
 owns the internal I²C1 transactions. See the
-[v1.0.0 release notes](releases/v1.0.0.md) for the current hardware coverage.
+[v1.1.0 release notes](releases/v1.1.0.md) for the current hardware coverage.
 Each build explicitly selects a board. Its `board.toml`
 owns wiring, defaults, flash layout and programming metadata. On Cube,
 settings and userfs writes require JEDEC to report exactly 16 MiB of flash.
