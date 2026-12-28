@@ -38,14 +38,9 @@ static hk_result_t claim_lights(
     uint32_t channels, hk_lights_t *session)
 {
     app_runtime_integration_t *integration = user;
-    hk_result_t result;
-
-    settings_lights_suspend(channels);
-    result = hk_lights_open(service, channels, session);
+    hk_result_t result = settings_lights_claim(service, channels, session);
     if(result == HK_OK)
         integration->claimed_lights_channels |= channels;
-    else
-        settings_lights_restore(channels);
     return result;
 }
 

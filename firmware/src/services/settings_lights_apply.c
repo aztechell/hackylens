@@ -5,6 +5,7 @@
 #include <hackylens/capability/lights.h>
 
 #include "settings_service.h"
+#include "../capabilities/lights_provider.h"
 
 typedef struct
 {
@@ -70,6 +71,23 @@ void rgb_led_apply(void)
         settings_rgb_preview(settings_rgb_red(), settings_rgb_green(), settings_rgb_blue());
     else
         settings_rgb_preview(0U, 0U, 0U);
+}
+
+uint8_t settings_lights_conflict(uint32_t channels)
+{
+    const hk_lights_service_t *service = hk_lights_service();
+    const settings_light_session_t *const defaults[] = {
+        &s_backlight, &s_illumination, &s_rgb,
+    };
+    if(!service || !service->state)
+        return 0U;
+    for(unsigned i = 0U; i < sizeof(defaults) / sizeof(defaults[0]); ++i)
+    {
+        const hk_lights_t *owner = service->state->claimants[i];
+        if((channels & defaults[i]->channel) && owner && owner != &defaults[i]->handle)
+            return 1U;
+    }
+    return 0U;
 }
 
 void settings_lights_suspend(uint32_t channels)

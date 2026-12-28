@@ -552,8 +552,10 @@ int main(void)
     return 0;
 }
 
+#ifndef APP_RUNTIME_PRODUCTION_REAL_SETTINGS_LIGHTS
 hk_result_t camera_light_retire(hk_deadline_t deadline)
 { (void)deadline; return HK_OK; }
+#endif
 void app_data_retire(void) {}
 void app_camera_retire(void) {}
 hk_result_t external_link_service_claim(uint64_t features, hk_external_link_t *session)
@@ -563,6 +565,7 @@ hk_result_t external_link_service_claim(uint64_t features, hk_external_link_t *s
 void external_link_service_restore(const hk_external_link_t *session) { (void)session; }
 
 #ifndef APP_RUNTIME_PRODUCTION_REAL_SETTINGS_LIGHTS
+uint8_t settings_lights_conflict(uint32_t channels) { (void)channels; return 0U; }
 void settings_lights_suspend(uint32_t channels) { (void)channels; }
 void settings_lights_restore(uint32_t channels) { (void)channels; }
 #endif

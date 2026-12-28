@@ -12,17 +12,13 @@
     (HK_LIGHTS_CHANNEL_ILLUMINATION | HK_LIGHTS_CHANNEL_RGB)
 
 static hk_lights_t s_camera_lights;
+
 static hk_result_t camera_lights_acquire(void)
 {
-    hk_result_t result;
     if(s_camera_lights.service)
-        return HK_OK;
-    settings_lights_suspend(CAMERA_LIGHT_CHANNELS);
-    result = hk_lights_open(
+        return s_camera_lights.channels == CAMERA_LIGHT_CHANNELS ? HK_OK : HK_ERR_INVALID_STATE;
+    return settings_lights_claim(
         hk_lights_service(), CAMERA_LIGHT_CHANNELS, &s_camera_lights);
-    if(result != HK_OK)
-        settings_lights_restore(CAMERA_LIGHT_CHANNELS);
-    return result;
 }
 
 const char *camera_light_mode_label(camera_light_mode_t mode)

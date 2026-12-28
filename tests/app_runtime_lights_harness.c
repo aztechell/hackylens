@@ -7,6 +7,13 @@
 #include "../firmware/src/capabilities/lights_provider.h"
 #include "../firmware/src/services/settings_lights.h"
 #include "../firmware/src/services/settings_service.h"
+#include "../firmware/src/services/camera_light.h"
+#include "../firmware/src/services/camera_session_preferences.h"
+
+camera_light_mode_t camera_session_preferences_light_mode(void) { return CAMERA_LIGHT_LED; }
+uint8_t camera_session_preferences_rgb_red(void) { return 10U; }
+uint8_t camera_session_preferences_rgb_green(void) { return 20U; }
+uint8_t camera_session_preferences_rgb_blue(void) { return 30U; }
 
 static uint8_t s_brightness = 40U;
 static uint8_t s_illumination = 50U;
@@ -80,10 +87,43 @@ static const hk_app_t s_lights_app = {
 static int settings_owns_all(void)
 {
     for(unsigned i = 0U; i < 3U; ++i)
-        if(!hk_lights_binding.state->claimants[i] ||
-           hk_lights_binding.state->claimants[i] == s_app_light)
+        if(!s_settings_claimants[i] ||
+           hk_lights_binding.state->claimants[i] != s_settings_claimants[i])
             return 0;
     return 1;
+}
+
+static int settings_outputs_restored(void)
+{
+    uint16_t red, green, blue;
+    lights_normative_backend_rgb(&red, &green, &blue);
+    return settings_owns_all() &&
+           lights_normative_backend_level(HK_LIGHTS_CHANNEL_BACKLIGHT) == s_brightness * 10U &&
+           lights_normative_backend_level(HK_LIGHTS_CHANNEL_ILLUMINATION) == s_illumination * 10U &&
+           red == s_red * 10U && green == s_green * 10U && blue == s_blue * 10U;
+}
+
+static int check_busy_channel(uint32_t channel)
+{
+    hk_lights_t foreign = {0};
+    settings_lights_suspend(channel);
+    CHECK(hk_lights_open(hk_lights_service(), channel, &foreign) == HK_OK);
+    uint32_t effects = lights_normative_backend_effect_count();
+    s_app_light = NULL;
+    CHECK(app_runtime_integration_open(&s_lights_app, NULL) == HK_ERR_BUSY);
+    CHECK(app_runtime_integration_active() == NULL && s_app_light == NULL);
+    CHECK(lights_normative_backend_effect_count() == effects);
+    camera_light_outputs_off();
+    CHECK(lights_normative_backend_effect_count() == effects);
+    CHECK(camera_light_retire(HK_DEADLINE_IMMEDIATE) == HK_OK);
+    CHECK(lights_normative_backend_effect_count() == effects);
+    for(unsigned i = 0U; i < 3U; ++i)
+        CHECK(hk_lights_binding.state->claimants[i] ==
+              (channel == (1U << i) ? &foreign : s_settings_claimants[i]));
+    CHECK(hk_lights_close(&foreign, HK_DEADLINE_IMMEDIATE) == HK_OK);
+    settings_lights_restore(channel);
+    CHECK(settings_outputs_restored());
+    return 0;
 }
 
 int main(void)
@@ -100,9 +140,9 @@ int main(void)
     screen_brightness_apply();
     illum_led_apply();
     rgb_led_apply();
-    CHECK(settings_owns_all());
     for(unsigned i = 0U; i < 3U; ++i)
         s_settings_claimants[i] = hk_lights_binding.state->claimants[i];
+    CHECK(settings_outputs_restored());
     CHECK(app_runtime_integration_initialize() == HK_OK);
 
     for(unsigned i = 0U; i < 3U; ++i)
@@ -130,6 +170,41 @@ int main(void)
                   blue == (uint16_t)s_blue * 10U);
         }
     }
+
+    /* A busy member must leave the other output untouched, in either order. */
+    s_requested_channel = HK_LIGHTS_CHANNEL_ILLUMINATION | HK_LIGHTS_CHANNEL_RGB;
+    CHECK(check_busy_channel(HK_LIGHTS_CHANNEL_ILLUMINATION) == 0);
+    CHECK(check_busy_channel(HK_LIGHTS_CHANNEL_RGB) == 0);
+
+    /* A failure after suspending both defaults must restore the latest values. */
+    s_illumination = 41U;
+    s_red = 64U;
+    lights_normative_backend_fail_next_info();
+    CHECK(app_runtime_integration_open(&s_lights_app, NULL) == HK_ERR_BUSY);
+    CHECK(app_runtime_integration_active() == NULL && s_app_light == NULL);
+    CHECK(settings_outputs_restored());
+    s_illumination = 53U;
+    s_green = 37U;
+    lights_normative_backend_fail_next_info();
+    camera_light_outputs_off();
+    CHECK(settings_outputs_restored());
+
+    camera_light_apply();
+    CHECK(hk_lights_binding.state->claimants[1] != NULL);
+    CHECK(hk_lights_binding.state->claimants[1] == hk_lights_binding.state->claimants[2]);
+    CHECK(hk_lights_binding.state->claimants[0] == s_settings_claimants[0]);
+    CHECK(camera_light_retire(HK_DEADLINE_IMMEDIATE) == HK_OK);
+    CHECK(settings_outputs_restored());
+    CHECK(app_runtime_integration_open(&s_lights_app, NULL) == HK_OK);
+    /* A joint owner can be the app itself. Camera cleanup must leave it alone. */
+    uint32_t effects = lights_normative_backend_effect_count();
+    camera_light_outputs_off();
+    CHECK(camera_light_retire(HK_DEADLINE_IMMEDIATE) == HK_OK);
+    CHECK(lights_normative_backend_effect_count() == effects);
+    CHECK(hk_lights_binding.state->claimants[1] == s_app_light);
+    CHECK(hk_lights_binding.state->claimants[2] == s_app_light);
+    CHECK(app_runtime_integration_close(HK_APP_STOP_BACK) == HK_OK);
+    CHECK(settings_outputs_restored());
 
     s_requested_channel = HK_LIGHTS_CHANNEL_BACKLIGHT;
     s_app_light = NULL;
