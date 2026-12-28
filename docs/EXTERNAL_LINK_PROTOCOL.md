@@ -1,7 +1,7 @@
 ---
 contract-id: hackylens.external-link
 owner: device-protocols
-version: 1.0.0
+version: 1.1.0
 stability: experimental
 wire-major: 1
 ---
@@ -171,6 +171,10 @@ The USB debug command `HKTAGINFO` reports optical and horizontal range in
 millimeters.
 
 ## AprilTag corner results
+
+External Link 1.1.0 adds `GET_TAG_CORNERS` without changing the wire version
+or the existing `GET_RESULTS` response. Firmware v1.1.0 shipped with External
+Link 1.0.0 and returns `ERROR` for this command.
 
 `GET_TAG_CORNERS` reads the latest completed frame from the native APRILTAG
 app. `TAG_CORNERS` uses the same ten-byte header as `RESULTS`. The frame ID

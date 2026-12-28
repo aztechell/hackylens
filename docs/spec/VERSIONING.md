@@ -15,7 +15,7 @@ experimental; a version number alone does not imply a stability promise.
 | Board Port | 0.1.0 | [Board Port](BOARD_PORT.md) |
 | HMPY | 1.1.0; wire major 1 | [HMPY](../HMPY_PROTOCOL.md) and codec constants |
 | MicroPython API | 1.7.0 | [MicroPython API](../MICROPYTHON_API.md) |
-| External Link | 1.0.0; wire major 1 | [External Link](../EXTERNAL_LINK_PROTOCOL.md) |
+| External Link | 1.1.0; wire major 1 | [External Link](../EXTERNAL_LINK_PROTOCOL.md) |
 | AI Model Package | 1.0.0; schema 1 | [AI Models](../AI_MODELS.md) |
 
 Native runtime 0.3.x and SDK 0.5.x use start, event, optional render and stop.
