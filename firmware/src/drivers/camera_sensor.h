@@ -15,6 +15,7 @@ camera_input_format_t camera_sensor_input_format(void);
 hk_result_t camera_sensor_apply_init_table(void);
 hk_result_t camera_sensor_apply_common_tuning(void);
 hk_result_t camera_sensor_apply_output_size(uint16_t width, uint16_t height);
+uint8_t camera_sensor_supports_colorbar(void);
 hk_result_t camera_sensor_apply_colorbar(uint8_t enabled);
 hk_result_t camera_sensor_select_bank(uint8_t bank);
 hk_result_t camera_sensor_read_reg(uint8_t reg, uint8_t *out);

@@ -86,6 +86,7 @@ int main(void)
     fail_read = reads = 0;
     assert(camera_sensor_probe_id(&mid, &pid) == HK_OK);
     assert(camera_sensor_matches_id(mid, pid));
+    assert(camera_sensor_supports_colorbar());
 
     for(unsigned failure = 1; failure <= 5; failure++) {
         writes = 0; fail_write = failure;
@@ -106,6 +107,9 @@ int main(void)
     assert(mid == 0U && pid == 0x9DU && camera_sensor_matches_id(mid, pid));
 
     writes = 0U;
+    assert(!camera_sensor_supports_colorbar());
+    assert(camera_sensor_apply_colorbar(1U) == HK_ERR_FEATURE_UNAVAILABLE);
+    assert(camera_sensor_apply_colorbar(0U) == HK_OK && writes == 0U);
     fail_write = 2U;
     assert(camera_sensor_apply_init_table() == HK_ERR_IO && writes == 2U);
     fail_write = 0U;
@@ -120,6 +124,7 @@ int main(void)
     gc0328_id = 0U;
     assert(camera_sensor_probe_id(&mid, &pid) == HK_OK);
     assert(mid == 0x7FA2U && pid == 0x2642U && camera_sensor_matches_id(mid, pid));
+    assert(camera_sensor_supports_colorbar());
 #endif
     puts("CAMERA_SENSOR_SEQUENCE_OK");
     return 0;

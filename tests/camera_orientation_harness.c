@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "../firmware/src/services/camera_session.h"
+#include "../firmware/src/services/camera_status.h"
 #include "../firmware/src/drivers/camera_sensor.h"
 #include "../firmware/src/services/camera_debug.h"
 #include "hal_dvp.h"
@@ -19,6 +20,8 @@ static const uint16_t *snapshot_pixels;
 static unsigned released, capture_calls, init_calls, probe_calls, config_calls, light_restores;
 static hk_result_t init_result, probe_result, config_result;
 static uint8_t wrong_id, control_available = 1;
+static uint8_t colorbar_supported = 1;
+static unsigned pauses, resumes;
 uint8_t camera_capture_control_available(void) { return control_available; }
 uint32_t camera_fps_current_x10(void) { return 0; }
 uint32_t camera_fps_average_x10(void) { return 0; }
@@ -46,8 +49,8 @@ void camera_fps_log_summary(const char *prefix, uint16_t width, uint16_t height)
 { (void)prefix; (void)width; (void)height; }
 void camera_capture_reset_session(void) {}
 void camera_capture_reset_flow(void) {}
-void camera_capture_pause(void) {}
-void camera_capture_resume_preview(void) {}
+void camera_capture_pause(void) { pauses++; }
+void camera_capture_resume_preview(void) { resumes++; }
 void camera_capture_status(camera_capture_status_t *status)
 { memset(status, 0, sizeof(*status)); }
 uint8_t camera_capture_have_frame(void) { return 1; }
@@ -75,10 +78,42 @@ hk_result_t camera_sensor_apply_init_table(void) { config_calls++; return config
 hk_result_t camera_sensor_apply_common_tuning(void) { return HK_OK; }
 hk_result_t camera_sensor_apply_output_size(uint16_t width, uint16_t height)
 { (void)width; (void)height; return HK_OK; }
-hk_result_t camera_sensor_apply_colorbar(uint8_t enabled) { (void)enabled; return HK_OK; }
+uint8_t camera_sensor_supports_colorbar(void) { return colorbar_supported; }
+hk_result_t camera_sensor_apply_colorbar(uint8_t enabled)
+{
+    return enabled && !colorbar_supported ? HK_ERR_FEATURE_UNAVAILABLE : config_result;
+}
 void hal_sleep_ms(uint32_t ms) { (void)ms; }
 void hal_dvp_output_display(uint8_t enabled) { (void)enabled; }
 void hal_dvp_output_ai(uint8_t enabled) { (void)enabled; }
+
+static void check_colorbar_control(void)
+{
+    uint8_t enabled = 0U;
+    /* A request before the first probe must not prevent camera startup. */
+    assert(camera_service_toggle_colorbar(&enabled) == HK_OK && enabled);
+    colorbar_supported = 0U;
+    assert(camera_service_enter_begin(0, 1, 0) == HK_OK);
+    assert(camera_service_start() && !camera_session_colorbar_enabled());
+    pauses = resumes = 0U;
+    enabled = 0xA5U;
+    assert(camera_service_toggle_colorbar(&enabled) == HK_ERR_FEATURE_UNAVAILABLE);
+    assert(enabled == 0xA5U && !camera_session_colorbar_enabled());
+    assert(camera_service_capture_ready() && !pauses && !resumes);
+    assert(strcmp(camera_service_fail_reason(), "NONE") == 0);
+    camera_stop();
+    assert(camera_service_toggle_colorbar(&enabled) == HK_ERR_FEATURE_UNAVAILABLE);
+
+    /* A real register error on a supported sensor is still fatal. */
+    colorbar_supported = 1U;
+    assert(camera_service_enter_begin(0, 1, 0) == HK_OK && camera_service_start());
+    config_result = HK_ERR_IO;
+    assert(camera_service_toggle_colorbar(&enabled) == HK_ERR_IO);
+    assert(!camera_session_ready() && !camera_session_colorbar_enabled());
+    assert(strcmp(camera_service_fail_reason(), "SENSOR CONFIG") == 0);
+    camera_stop();
+    config_result = HK_OK;
+}
 
 int main(int argc, char **argv)
 {
@@ -87,6 +122,7 @@ int main(int argc, char **argv)
     };
     assert(argc == 2);
     const unsigned expected_rotate = (unsigned)atoi(argv[1]);
+    check_colorbar_control();
 
     for(unsigned size = 0; size < 3; size++)
         for(uint8_t qr = 0; qr < 2; qr++)

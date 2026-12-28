@@ -206,11 +206,18 @@ hk_result_t camera_sensor_apply_output_size(uint16_t width, uint16_t height)
 #endif
     return SENSOR_FN(apply_output_size)(width, height);
 }
+uint8_t camera_sensor_supports_colorbar(void)
+{
+#if HK_BOARD_CAMERA_OV7740
+    return 1U;
+#else
+    return !g_gc0328;
+#endif
+}
 hk_result_t camera_sensor_apply_colorbar(uint8_t enabled)
 {
-#if !HK_BOARD_CAMERA_OV7740
-    if(g_gc0328) return enabled ? HK_ERR_FEATURE_UNAVAILABLE : HK_OK;
-#endif
+    if(!camera_sensor_supports_colorbar())
+        return enabled ? HK_ERR_FEATURE_UNAVAILABLE : HK_OK;
     return SENSOR_FN(apply_colorbar)(enabled);
 }
 hk_result_t camera_sensor_select_bank(uint8_t bank)

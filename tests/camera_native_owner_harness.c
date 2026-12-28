@@ -18,6 +18,7 @@ static void camera_capture_pause(void) { ++pauses; }
 static void camera_capture_resume_preview(void) { ++resumes; }
 static void camera_session_set_ready(uint8_t ready) { g_camera_ready = ready; }
 static void camera_session_set_fail_reason(const char *reason) { (void)reason; }
+static uint8_t camera_sensor_supports_colorbar(void) { return 1U; }
 static hk_result_t camera_sensor_apply_colorbar(uint8_t enabled)
 {
     assert(enabled);

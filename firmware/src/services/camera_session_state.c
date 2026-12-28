@@ -169,6 +169,9 @@ void camera_service_note_probe_result(uint16_t mid, uint16_t pid)
 {
     g_camera_mid = mid;
     g_camera_pid = pid;
+    /* HKCAMBAR may have been requested before the first sensor probe. */
+    if(!camera_sensor_supports_colorbar())
+        g_camera_colorbar_enabled = 0U;
 }
 
 uint8_t camera_service_is_qr_mode(void)
@@ -203,6 +206,8 @@ hk_result_t camera_service_toggle_colorbar(uint8_t *enabled)
         return HK_ERR_INVALID_ARGUMENT;
     if(!camera_service_control_available())
         return HK_ERR_BUSY;
+    if(!camera_sensor_supports_colorbar())
+        return HK_ERR_FEATURE_UNAVAILABLE;
     uint8_t requested = !g_camera_colorbar_enabled;
     if(g_camera_ready)
     {

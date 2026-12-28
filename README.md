@@ -32,6 +32,10 @@ HackyLens v1.1.0 ships firmware for HUSKYLENS SEN0305 and Sipeed Maix Cube.
 | [DFRobot HUSKYLENS SEN0305](https://www.dfrobot.com/product-1922.html?srsltid=AfmBOopFLFOvPDHc_IyIEzhXPL2jOfHyxDgTjD5jBq53ne3zEmhpjHFF) | OV2640 or GC0328 | 320 × 240 |
 | [Sipeed Maix Cube 2757](docs/MAIX_CUBE.md) | OV7740 | 240 × 240 |
 
+GC0328 support requires a build from source newer than v1.1.0. The SEN0305
+firmware detects the sensor at startup. On GC0328, the `HKCAMBAR` diagnostic
+returns `ERR -4` (test pattern unavailable) and live capture continues.
+
 Use the firmware package for your board. For other revisions, verify the board,
 flash layout and pin mapping before flashing. See the
 [v1.1.0 release notes](docs/releases/v1.1.0.md) for the hardware checks.
