@@ -19,6 +19,24 @@ on Maix Cube.
 - [Native state rules](../firmware/src/apps/object_gate/object_gate_core.c)
 - [Model identity, tensor contract and SD paths](AI_MODELS.md#object-detect)
 
+## Migration contract
+
+The prototype and port carry the same class and confidence filters, logical
+box bounds, center test, best eligible detection, three-hit and three-miss
+debounce, entry count, and overlay. Both use the production Camera provider
+to open a session, acquire and release a frame lease, load `object20` from
+SD, detect on the acquired frame, and present the box and RGB565 color on the
+physical display. Their Time and Input bindings supply clocks and OK/BACK
+actions under the same [public mapping](PYTHON_TO_C.md). Both leave the Camera
+session when the application ends.
+
+MicroPython uses a polling loop, blocking binding calls with exceptions, and
+`finally` to close the session and release each acquired lease. C uses timer
+and input events, nonblocking model and detector steps, status returns, typed
+result structures, and a native stop callback. The 0.3.0 migration check
+observes the [full paired runs](../conformance/README.md#k210-object-gate-migration)
+separately from benchmark timings and decoded-input boundary tests.
+
 ## Run on Cube
 
 Put the tracked `sdcard/hackylens.kmodels/object20` directory on a FAT32

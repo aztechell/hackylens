@@ -1,0 +1,52 @@
+{
+  "image_base": 2147483648,
+  "routes": {
+    "app_runtime_integration_initialize": ["hk_lights_service", "hk_external_link_service"],
+    "binding_execute": ["binding_claim_light", "binding_select_uart", "hk_lights_set_level", "hk_lights_set_rgb"],
+    "binding_claim_light": ["hk_lights_service", "hk_lights_open"],
+    "claim_lights": ["settings_lights_conflict", "settings_lights_suspend", "hk_lights_open"],
+    "camera_light_outputs_off": ["camera_lights_acquire", "hk_lights_set_level", "hk_lights_set_rgb"],
+    "camera_lights_acquire": ["settings_lights_conflict", "settings_lights_suspend", "hk_lights_open"],
+    "settings_lights_conflict": ["hk_lights_service"],
+    "hk_lights_service": ["hk_lights_binding"],
+    "logger_start": ["hk_app_context_external_link", "hk_external_link_configure_uart"],
+    "hk_app_context_external_link": ["hk_external_link_open"],
+    "binding_select_uart": ["external_link_service_claim", "hk_external_link_configure_uart"],
+    "external_link_service_claim": ["hk_external_link_service", "hk_external_link_open"],
+    "hk_external_link_service": ["hk_external_link_binding"],
+    "files_open_png": ["frame_workspace_borrow", "media_workspace_claim"],
+    "k210_display_begin": ["frame_workspace_borrow"],
+    "media_workspace_claim": ["claim_aux"],
+    "camera_stream_start": ["frame_pool_camera_reserve", "frame_pool_camera_slot"]
+  },
+  "bindings": {
+    "hk_lights_binding": ["s_lights", 0, "k210_lights_prepare", "k210_lights_close", "k210_lights_info", "k210_lights_set_level", "k210_lights_set_rgb"],
+    "hk_external_link_binding": ["s_claim", "s_external", "k210_external_retire", "k210_external_open", "k210_external_close", "k210_external_info", "k210_external_mode", "k210_external_configure_uart"]
+  },
+  "addresses": {
+    "claim_lights": ["app_runtime_integration_initialize"],
+    "g_workspace_active_generation": ["frame_workspace_borrow", "frame_pool_camera_reserve"]
+  },
+  "huskylens-sen0305": {
+    "routes": {
+      "tracker_start": ["hk_app_camera_open"],
+      "hk_app_camera_open": ["camera_client_open"],
+      "hk_app_camera_acquire": ["camera_client_acquire"],
+      "binding_execute": ["camera_client_open", "camera_client_acquire"],
+      "camera_client_acquire": ["camera_service_preview_acquire"],
+      "hmpy_session_tick": ["camera_service_preview_acquire"]
+    },
+    "addresses": {"s_owner": ["camera_client_open", "camera_client_acquire"]}
+  },
+  "sipeed-maix-cube": {
+    "routes": {
+      "binding_execute": ["audio_service_begin"],
+      "audio_player_toggle": ["audio_stream_begin"],
+      "app_audio_retire": ["audio_service_cancel_until"],
+      "micropython_capability_bridge_cleanup": ["audio_service_cancel_until"],
+      "audio_service_begin": ["hal_audio_begin"],
+      "audio_stream_begin": ["hal_audio_stream_begin"]
+    },
+    "addresses": {"s_owner": ["audio_service_begin", "audio_stream_begin", "audio_service_cancel_until"]}
+  }
+}

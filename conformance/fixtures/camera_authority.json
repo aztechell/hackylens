@@ -1,0 +1,7 @@
+{
+  "id": "k210-camera-shared-authority",
+  "preview_dimensions": {"huskylens-sen0305": [96, 72], "sipeed-maix-cube": [72, 96]},
+  "diagnostics": ["HKCAMBAR", "HKCAMPROBE", "HKCAMREGS", "HKFRAME"],
+  "busy": -6,
+  "startup_error": -15
+}

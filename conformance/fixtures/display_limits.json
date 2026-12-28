@@ -1,0 +1,12 @@
+{
+  "id": "k210-display-limits",
+  "commands": 256,
+  "text_bytes": 1024,
+  "text_chunk": 256,
+  "hold_ms": 3500,
+  "background": 8452,
+  "text_background": 2114,
+  "first_rect": [1, 1, 1, 1, 63488],
+  "last_rect": [1, 1, 1, 1, 2016],
+  "forbidden_rects": [[5, 4, 1, 1, 63519], [14, 2, 1, 1, 65504]]
+}

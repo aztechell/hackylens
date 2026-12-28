@@ -1,0 +1,29 @@
+{
+  "id": "k210-ownership-exclusion",
+  "lifetime_id": "k210-ownership-lifetime",
+  "workload": "sky-glide",
+  "boards": {
+    "huskylens-sen0305": {"additional": "Camera frame, DVP and KPU", "audio": false},
+    "sipeed-maix-cube": {"additional": "PCM playback and DMA3", "audio": true}
+  },
+  "resources": ["Display BASE and OVERLAY", "Lights illumination and RGB", "External Link connector", "frame scratch, camera slots and PNG workspace", "native lifecycle, executor and request slots"],
+  "frame_bytes": 614400,
+  "checked_bytes": 4096,
+  "seeds": [19, 203],
+  "illumination_percent": 37,
+  "mixed_channels": 6,
+  "conflict_result": -6,
+  "permitted_conflict_pwm_writes": 0,
+  "playback_bytes": 16000,
+  "audio_trial_ms": 4500,
+  "scripts": {
+    "hold": "import hackylens as hl\nhl.led(37)\nprint('Q10 HELD')\nhl.sleep_ms(4500)\n",
+    "fault": "import hackylens as hl\nhl.led(37)\nraise RuntimeError('Q10 deliberately stopped')\n",
+    "expire": "import hackylens as hl\nhl.led(37)\nprint('Q10 WAIT')\nhl.sleep_ms(3000)\n",
+    "warm": "import hackylens as hl\nhl.audio_play(bytes(128))\nprint('Q10 WARM')\n",
+    "native_first": "import hackylens as hl\nhl.sleep_ms(180)\nprint('Q10 TRY')\nhl.audio_play(bytes(128))\nprint('Q10 UNEXPECTED')\n",
+    "script_first": "import hackylens as hl\nprint('Q10 BEGIN')\nhl.audio_play(bytes(16000))\nprint('Q10 FINISHED')\n"
+  },
+  "limits_ms": {"hold": 6500, "fault": 3000, "expire": 500},
+  "mandatory_traces": ["k210-display-time-authority", "k210-public-service-boundary", "k210-admission-stop", "k210-sky-glide-configuration", "k210-resource-budgets", "k210-external-link-authority", "k210-lights-pwm-correspondence", "k210-display-correspondence", "k210-micropython-dispatch-boundaries"]
+}

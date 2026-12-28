@@ -1,0 +1,13 @@
+{
+  "id": "k210-lights-pwm-correspondence",
+  "active_low": {"huskylens-sen0305": false, "sipeed-maix-cube": true},
+  "levels": [
+    {"phase": "middle", "illumination": 63, "rgb": [255, 128, 0]},
+    {"phase": "invalid", "illumination": 101, "rgb": [256, 128, 0]},
+    {"phase": "low", "illumination": 1, "rgb": [1, 2, 127]},
+    {"phase": "maximum", "illumination": 100, "rgb": [0, 64, 255]},
+    {"phase": "zero", "illumination": 0, "rgb": [0, 0, 0]},
+    {"phase": "held", "illumination": 63, "rgb": [255, 128, 0]}
+  ],
+  "hold_ms": 4200
+}

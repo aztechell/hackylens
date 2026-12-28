@@ -1,0 +1,14 @@
+{
+  "id": "k210-sky-glide-configuration",
+  "workload": "sky-glide",
+  "study": "docs/SKY_GLIDE_STUDY.md",
+  "shared_operations": {
+    "display": ["dimensions", "full RGB565 background", "ordered filled rectangles", "frame presentation"],
+    "time": ["monotonic microseconds"]
+  },
+  "required_traces": [
+    "k210-display-dual-execution", "sky-glide-on-target", "k210-display-correspondence",
+    "k210-display-limits", "k210-time-correspondence", "wdt1-pinned-script-recovery",
+    "wdt1-deadline-recovery", "persisted-launcher-boundary", "k210-configuration-admission"
+  ]
+}

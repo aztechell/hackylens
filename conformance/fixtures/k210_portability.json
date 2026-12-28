@@ -1,0 +1,13 @@
+{
+  "id": "object-gate-k210-portability",
+  "workload": "object-gate",
+  "boards": ["huskylens-sen0305", "sipeed-maix-cube"],
+  "native_sources": ["firmware/src/apps/object_gate/object_gate_app.c", "firmware/src/apps/object_gate/object_gate_core.c", "firmware/src/apps/object_gate/object_gate_core.h"],
+  "prototype_source": "examples/object_gate.py",
+  "required_services": ["camera", "object-detector", "display", "input", "time", "sd-card"],
+  "claims": {
+    "semantic_compatibility": "object-gate-task-effects",
+    "source_portability": "sen0305-and-maix-cube",
+    "architecture_portability": "unqualified"
+  }
+}

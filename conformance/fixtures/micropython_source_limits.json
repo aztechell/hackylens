@@ -1,0 +1,11 @@
+{
+  "id": "k210-micropython-source-limits",
+  "protocol_version": 1,
+  "source_bytes": 65535,
+  "userfs_file_bytes": 262144,
+  "maximum_run_ms": 300000,
+  "maximum_start_delay_ms": 1000,
+  "limit_error": 13,
+  "completion_marker": "PPA SOURCE reached the last line",
+  "oversize_marker": "PPA SOURCE unexpected oversize execution"
+}

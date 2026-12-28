@@ -1,0 +1,33 @@
+{
+  "id": "k210-admission-stop",
+  "version": 1,
+  "route": ["Buttons native foreground", "MicroPython core 1"],
+  "events": [
+    ["initial", "STATE"], ["empty", "EMPTY"], ["submission", "DROP"],
+    ["peer", "LOOP"], ["running", "STATE"], ["invalid", "INVALID"],
+    ["occupied", "OCCUPIED"], ["partial", "PARTIAL"], ["open", "OPEN"], ["save", "TOKEN"],
+    ["operation", "EVENT"], ["closed", "WAKE"], ["reopen", "OPEN"],
+    ["stale", "WAKE"], ["fresh", "TOKEN"], ["current", "WAKE"], ["duplicate", "WAKE"],
+    ["close", "CLOSE"], ["peer_stop", "HALT"], ["stopped", "STATE"],
+    ["base", "OPEN"], ["before", "TOKEN"],
+    ["queue", "QUEUE"], ["blocked", "STATE"], ["ack", "HALT"], ["cancelled", "STATE"],
+    ["expiry", "DEADLINE"], ["expired", "STATE"],
+    ["timeout", "REQUEST"], ["rejected", "STATE"],
+    ["exception", "FAULT"], ["held", "STATE"], ["denied", "RIVAL"],
+    ["release", "RELEASE"], ["retired", "STATE"],
+    ["retry", "RETRY"], ["complete", "STATE"], ["peer_wake", "WAKE"], ["end", "CLOSE"]
+  ],
+  "native_results": {
+    "invalid": -1, "occupied": -6, "partial": -15, "open": 0, "save": 0, "operation": -15,
+    "closed": -8, "reopen": 0, "stale": -8, "fresh": 0, "current": 0, "duplicate": -8,
+    "close": 0, "base": 0, "before": 0, "peer_wake": 0, "end": 0
+  },
+  "stop_rejections": {"render": -10, "token": -10, "open": -6},
+  "script_terminal": {
+    "empty": [5,6], "submission": [5,7], "stopped": [0,2], "cancelled": [0,2],
+    "expired": [0,3], "rejected": [4,1], "held": [5,4], "denied": [5,4],
+    "retired": [5,4], "complete": [4,1]
+  },
+  "dispatch_script_sha256": "01a99ca48aae2f8e58cad1e91c120332b3049348bc0f5000332e40e776810254",
+  "scope": "K210 foreground app and script executor admission, stop and failure. Physical peripheral retirement is separately scored. Time-budget propagation stays under PPA-12."
+}

@@ -1,0 +1,24 @@
+{
+  "id": "object-gate-decoded-boundaries",
+  "dimensions": [240, 320],
+  "fields": ["x", "y", "width", "height", "rgb565", "occupied", "entries"],
+  "frames": [
+    {"label": "wrong class", "items": [[1, 0, 4, 90, 80, 150, 230, 900]], "expect": [60, 80, 120, 160, 2047, 0, 0]},
+    {"label": "exclusive right edge", "items": [[1, 0, 14, 170, 90, 190, 230, 900]], "expect": [60, 80, 120, 160, 2047, 0, 0]},
+    {"label": "below confidence floor", "items": [[1, 0, 14, 90, 80, 150, 230, 499]], "expect": [60, 80, 120, 160, 2047, 0, 0]},
+    {"label": "out-of-canvas box", "items": [[1, 0, 14, 100, 90, 242, 230, 999]], "expect": [60, 80, 120, 160, 2047, 0, 0]},
+    {"label": "confidence floor and first hit", "items": [[1, 0, 14, 90, 95, 150, 225, 500]], "expect": [90, 95, 60, 130, 64800, 0, 0]},
+    {"label": "higher confidence wins", "items": [[1, 0, 14, 90, 95, 150, 225, 500], [1, 0, 14, 82, 92, 159, 227, 600]], "expect": [82, 92, 77, 135, 64800, 0, 0]},
+    {"label": "third hit confirms", "items": [[1, 0, 14, 90, 95, 150, 225, 500]], "expect": [90, 95, 60, 130, 2016, 1, 1]},
+    {"label": "one miss retains occupancy", "items": [[1, 0, 14, 170, 90, 190, 230, 900]], "expect": [60, 80, 120, 160, 2047, 1, 1]},
+    {"label": "hit streak restarts", "items": [[1, 0, 14, 90, 95, 150, 225, 500]], "expect": [90, 95, 60, 130, 64800, 1, 1]},
+    {"label": "second recurrent hit", "items": [[1, 0, 14, 90, 95, 150, 225, 500]], "expect": [90, 95, 60, 130, 64800, 1, 1]},
+    {"label": "no second entry while occupied", "items": [[1, 0, 14, 90, 95, 150, 225, 500]], "expect": [90, 95, 60, 130, 2016, 1, 1]},
+    {"label": "first empty frame", "items": [], "expect": [60, 80, 120, 160, 2047, 1, 1]},
+    {"label": "second empty frame", "items": [], "expect": [60, 80, 120, 160, 2047, 1, 1]},
+    {"label": "third empty frame rearms", "items": [], "expect": [60, 80, 120, 160, 2047, 0, 1]},
+    {"label": "inclusive left and top edges", "items": [[1, 0, 14, 49, 79, 71, 81, 600]], "expect": [49, 79, 22, 2, 64800, 0, 1]},
+    {"label": "second hit after rearm", "items": [[1, 0, 14, 90, 95, 150, 225, 500]], "expect": [90, 95, 60, 130, 64800, 0, 1]},
+    {"label": "re-entry after rearm", "items": [[1, 0, 14, 90, 95, 150, 225, 500]], "expect": [90, 95, 60, 130, 2016, 1, 2]}
+  ]
+}

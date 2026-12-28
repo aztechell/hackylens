@@ -1,0 +1,13 @@
+{
+  "id": "k210-configuration-admission",
+  "required_app": "color-tracker",
+  "required_service": "display",
+  "disabled_app": "pong",
+  "disabled_autostart_id": 8,
+  "retained_app": "apriltag",
+  "retained_autostart_id": 5,
+  "optional_service": "accelerometer",
+  "fallback": "optical-distance-only",
+  "payload_bytes": 1960,
+  "optical_trial": {"tag_mm": 100, "edge_px": 40, "focal_px": 240, "range_mm": 600, "horizontal_mm": 0}
+}

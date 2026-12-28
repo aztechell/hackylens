@@ -1,0 +1,31 @@
+{
+  "id": "k210-resource-budgets",
+  "version": 1,
+  "boards": {"huskylens-sen0305": 2560, "sipeed-maix-cube": 16000},
+  "limits": {
+    "native_slots": 1, "native_pending_wakeups": 8, "native_teardown_us": 100000,
+    "script_heap_bytes": 131072, "script_source_bytes": 65535,
+    "script_stack_bytes": 24576, "script_output_ring_bytes": 4096,
+    "script_default_limit_ms": 30000, "script_max_limit_ms": 300000,
+    "script_ordinary_request_limit_us": 500000, "frame_slots": 2,
+    "launcher_pin_slots": 8, "launcher_presentation_slots": 28, "userfs_file_bytes": 262144,
+    "hmpy_payload_bytes": 1024, "time_interval_us": 300000000, "time_check_slice_us": 5000,
+    "stop_watchdog_grace_us": 2000000, "expiry_watchdog_grace_us": 5000000, "watchdog_requested_timeout_ms": 2000
+  },
+  "additional": {
+    "frame_bytes": 614400, "frame_alignment": 256, "small_frame_bytes": 153600,
+    "png_bytes": 655360, "model_bytes": 1518080,
+    "display_commands": 256, "display_text_bytes": 1024,
+    "input_events": 8, "state_bytes": 1024,
+    "userfs_name_bytes": 63, "userfs_chunk_bytes": 1024, "hmpy_chunk_bytes": 1016
+  },
+  "trials": ["STACK", "EXACT", "WRAP", "RPC", "PANEL"],
+  "repeat": 2,
+  "scripts": {
+    "STACK": "depth=0\ndef walk(n):\n global depth\n depth=n\n if n<192: walk(n+1)\ntry:\n walk(1)\nexcept RuntimeError as e:\n print('depth',depth,str(e))\nprint('recovered',1+2)\n",
+    "EXACT": "print('E'*4095)\n",
+    "WRAP": "print('0123456789abcdef'*273)\n",
+    "RPC": "#q9request\nimport hackylens as hl\nprint('reused',len(hl.display_size()))\n",
+    "PANEL": "import hackylens as hl\np=bytes([1,0,1,0,1,0,1,0,224,7])\nhl.display_clear(1)\nhl.display_rects(p*255)\ntry:\n hl.display_rects(p)\nexcept ValueError:\n print('full')\nhl.display_present()\nprint('presented')\n"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "id": "k210-time-correspondence",
+  "normal_sleep_ms": 9,
+  "native_interrupt_us": 12000,
+  "native_far_target_us": 70000,
+  "maximum_sleep_ms": 300000,
+  "script_deadline_ms": 1200,
+  "script_stop_run_ms": 10000,
+  "clock_stall_poll_limit": 4096
+}

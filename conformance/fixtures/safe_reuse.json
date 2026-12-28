@@ -1,0 +1,17 @@
+{
+  "id": "k210-safe-reuse",
+  "scenario": "PN-07",
+  "boards": {
+    "huskylens-sen0305": {"display_dma": false},
+    "sipeed-maix-cube": {"display_dma": true}
+  },
+  "modes": {
+    "uart": {"channel": 2, "bank_words": 257},
+    "target": {"channel": 1, "bank_words": 272}
+  },
+  "deadline_us": 50,
+  "watchdog_us": 1000,
+  "peer_bytes": 4096,
+  "display_timeout_us": 500000,
+  "results": {"ok": 0, "busy": -6, "stale": -8, "expired": -11, "quarantined": -16}
+}

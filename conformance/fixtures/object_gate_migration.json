@@ -1,0 +1,13 @@
+{
+  "id": "object-gate-on-target",
+  "fixture_rgb_sha256": "8b1b522a258b064cea39d4d2d5216d222d1fd590151daa1c3c6e4be432e7f347",
+  "model": "object20",
+  "model_crc32": "107d903c",
+  "warmup_frames": 4,
+  "total_frames": 28,
+  "person_input_ranges": [[3, 8], [15, 20], [27, 27]],
+  "confirm_frames": [5, 17],
+  "rearm_frames": [11, 23],
+  "logical_dimensions": {"huskylens-sen0305": [320, 240], "sipeed-maix-cube": [240, 320]},
+  "colors": {"guide": 2047, "candidate": 64800, "confirmed": 2016}
+}

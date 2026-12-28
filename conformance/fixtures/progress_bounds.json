@@ -1,0 +1,37 @@
+{
+  "id": "k210-progress-bounds",
+  "handoff_id": "k210-progress-handoff",
+  "workload": "sky-glide",
+  "operations": [
+    "Sky Glide Display dimensions, clear, filled rectangles and present",
+    "monotonic Time and bounded waits",
+    "Lights finite requests and cancellation",
+    "UART and I2C write handoff, partial output and retirement",
+    "native and interpreted admission, stop, retirement and recovery"
+  ],
+  "limits": {
+    "native_teardown_us": 100000, "native_pending_wakeups": 8,
+    "time_interval_us": 300000000, "time_check_slice_us": 5000,
+    "script_default_limit_ms": 30000, "script_max_limit_ms": 300000,
+    "script_ordinary_request_limit_us": 500000, "stop_watchdog_grace_us": 2000000,
+    "expiry_watchdog_grace_us": 5000000, "watchdog_requested_timeout_ms": 2000
+  },
+  "constants": {
+    "MICROPYTHON_BINDING_RPC_TIMEOUT_US": 500000, "MICROPYTHON_BINDING_I2C_TIMEOUT_US": 250000,
+    "MICROPYTHON_BINDING_UART_BITS_PER_BYTE": 10, "MICROPYTHON_BINDING_UART_MIN_BAUD": 1200
+  },
+  "clocks": ["normal", "earlier", "cancel", "over-limit", "frozen", "backward"],
+  "requests": [
+    ["short", 350000, 300000, 0], ["long", 7000000, 0, 0], ["tie", 501200, 0, 0],
+    ["at-limit", 301200, 300000, 2], ["expired", 350000, 500000, 2],
+    ["rpc", 7000000, 500000, 4], ["stop", 7000000, 0, 2], ["invalid", 7000000, 0, 5],
+    ["display", 350000, 300000, 0], ["display-rpc", 7000000, 300000, 0],
+    ["uart", 7000000, 300000, 0], ["uart-run", 120000, 0, 0],
+    ["i2c", 7000000, 300000, 0], ["i2c-wire", 350000, 0, 0]
+  ],
+  "paired": [
+    "k210-public-service-boundary", "k210-sky-glide-configuration", "k210-admission-stop",
+    "k210-micropython-dispatch-boundaries", "k210-time-correspondence", "k210-display-correspondence",
+    "k210-resource-budgets", "k210-external-link-authority", "k210-lights-pwm-correspondence"
+  ]
+}

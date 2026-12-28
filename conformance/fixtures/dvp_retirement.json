@@ -1,0 +1,7 @@
+{
+  "id": "k210-dvp-retirement",
+  "frame_size": [320, 240],
+  "planar_boards": ["huskylens-sen0305"],
+  "samples_per_plane": 16,
+  "maximum_wait_us": 500000
+}

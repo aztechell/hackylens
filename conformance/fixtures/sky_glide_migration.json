@@ -1,0 +1,28 @@
+{
+  "id": "sky-glide-on-target",
+  "workload": "sky-glide",
+  "routes": ["native", "prototype", "prototype", "native"],
+  "dimensions": {"huskylens-sen0305": [320, 240], "sipeed-maix-cube": [240, 240]},
+  "prototype": "examples/sky_glide_py.py",
+  "native": ["firmware/src/apps/sky_glide/sky_glide_app.c", "firmware/src/apps/sky_glide/sky_glide_game.c", "firmware/src/apps/sky_glide/sky_glide_game.h"],
+  "mode": "burst",
+  "presentation": "combined",
+  "frames": 350,
+  "steps_per_frame": 2,
+  "cycle_steps": 256,
+  "impulses": [0, 25, 50, 75, 100, 125],
+  "first_point_step": 104,
+  "first_gate_wrap_step": 131,
+  "impact_step": 156,
+  "checks": {
+    "1": [104, 236, 0, "playing"],
+    "51": [111, 36, 0, "playing"],
+    "52": [105, 32, 1, "playing"],
+    "65": [104, 0, 1, "playing"],
+    "66": [100, 108, 1, "playing"],
+    "78": [149, 60, 1, "crashed"],
+    "128": [149, 60, 1, "crashed"],
+    "129": [104, 236, 0, "playing"]
+  },
+  "comparison": "Every completed full-screen RGB565 transfer, including warm-up. Compare CRC32 of panel bytes within each board. Compare glider top, first visible gate, score segment and phase pixels against the expected trajectory on every frame. Ignore elapsed times only."
+}

@@ -1,0 +1,44 @@
+{
+  "id": "k210-display-time-authority",
+  "workload": "sky-glide",
+  "dimensions": {"huskylens-sen0305": [320, 240], "sipeed-maix-cube": [240, 240]},
+  "image_base": 2147483648,
+  "board_config_sha256": {
+    "huskylens-sen0305": "c83eaef312075fd9a4e1a01ce450c49f4c3700b04d269209a277cd0906e42c8a",
+    "sipeed-maix-cube": "2cd129c3db93c4231662735cfad7753f2d94485a5fc97ddbadff2b179cd936f3"
+  },
+  "host_support": ["tests/k210_display_harness.c", "tests/display_normative_suite.c",
+                   "tests/display_normative_suite.h", "tests/k210_time_adapter_stubs/atomic.h"],
+  "routes": {
+    "sky_start": ["hk_app_context_display", "hk_app_context_time", "hk_display_get_info", "hk_time_now_us"],
+    "sky_render": ["hk_app_surface_fill_rect"],
+    "hk_app_context_display": ["hk_display_open"],
+    "app_runtime_integration_initialize": ["hk_display_service", "hk_time_service"],
+    "surface_fill_rect": ["hk_display_fill_rect"],
+    "render_present": ["hk_display_present"],
+    "micropython_capability_bridge_prepare": ["hk_display_open", "hk_display_service"],
+    "binding_display_info": ["hk_display_get_info"],
+    "binding_execute": ["hk_display_fill_rect", "hk_display_overlay_replace"],
+    "binding_display_commit": ["hk_display_overlay_present"],
+    "binding_ticks_us": ["hk_time_now_us", "hk_time_service"],
+    "hk_display_service": ["hk_display_binding"],
+    "hk_time_service": ["hk_time_binding"],
+    "debug_uart_handle_command": ["screenshot_source_lcd_shadow"],
+    "screenshot_display_pixel": ["lcd_st7789_transport_shadow_pixel"]
+  },
+  "bindings": {
+    "hk_display_binding": [
+      "s_claims", "s_display", "k210_display_open", "k210_display_close", "k210_display_retire",
+      "k210_display_info", "k210_display_begin", "k210_display_clip", "k210_display_clear",
+      "k210_display_fill", "k210_display_stroke", "k210_display_text", "k210_display_blit",
+      "k210_display_mark", "k210_display_surface", "k210_display_present", "k210_display_abort",
+      "k210_overlay_edit_begin", "k210_overlay_edit_finish", "k210_overlay_replace", "k210_overlay_present"
+    ],
+    "hk_time_binding": ["s_time_state", "k210_time_now", "k210_time_sleep", 300000000, 5000, "k210_time_fault"]
+  },
+  "host_sources": [
+    "platforms/k210/capabilities/display_adapter.c", "platforms/k210/capabilities/time_adapter.c",
+    "firmware/src/capabilities/display.c", "firmware/src/capabilities/time.c",
+    "firmware/src/services/frame_pool.c", "firmware/src/ui/hk_font.c", "firmware/src/services/screenshot_source.c"
+  ]
+}

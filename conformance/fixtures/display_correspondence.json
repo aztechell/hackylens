@@ -1,0 +1,16 @@
+{
+  "id": "k210-display-correspondence",
+  "dimensions": {"huskylens-sen0305": [320, 240], "sipeed-maix-cube": [240, 240]},
+  "base": 23205,
+  "background": 8452,
+  "shapes": [
+    {"rect": [1, 1, 8, 6], "color": 63488, "filled": true},
+    {"rect": [5, 4, 6, 4], "color": 2016, "filled": true},
+    {"rect": [-3, -2, 65535, 65535], "color": 31, "filled": true},
+    {"rect": [13, 1, 6, 5], "color": 65535, "filled": false},
+    {"rect": [-1, -1, 1, 1], "color": 0, "filled": true}
+  ],
+  "sample_points": [[0, 0], [1, 1], [5, 4], [14, 2], [13, 1], [-2, -1], [-1, -1]],
+  "hold_ms": 5000,
+  "terminal_exception": 4
+}

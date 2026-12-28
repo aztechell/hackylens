@@ -1,0 +1,22 @@
+{
+  "id": "k210-versioned-configuration",
+  "specification": "0.3.0",
+  "contracts": {
+    "docs/spec/BOARD_PORT.md": "0.1.0",
+    "docs/spec/APP_RUNTIME.md": "0.3.0",
+    "docs/spec/APP_MANIFEST.md": "0.2.0",
+    "docs/spec/APP_SDK.md": "0.5.0",
+    "docs/spec/CAPABILITY_API.md": "0.1.0",
+    "docs/MICROPYTHON_API.md": "1.8.0"
+  },
+  "providers": {
+    "time": "0.1.0", "input": "0.1.0", "display": "0.1.0", "external_link": "0.1.0",
+    "lights": "0.1.0", "power": "0.1.0", "accelerometer": "0.2.0"
+  },
+  "runtime_slots": {"foreground_native_slots": 1, "script_request_slots": 1, "core1_executor_slots": 1},
+  "protocol_version": 1,
+  "source_bytes": 65535,
+  "heap_bytes": 131072,
+  "maximum_run_ms": 300000,
+  "required_traces": ["camera-dual-execution", "object-gate-on-target", "object-gate-decoded-boundaries", "wdt1-pinned-script-recovery", "wdt1-deadline-recovery", "persisted-launcher-boundary", "k210-configuration-admission"]
+}

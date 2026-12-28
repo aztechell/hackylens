@@ -1,0 +1,13 @@
+{
+  "id": "camera-dual-execution",
+  "hmpy_version": 1,
+  "hmpy_camera_bit": 512,
+  "micropython_version": [1, 28, 0],
+  "app_sdk_version": [0, 5, 0],
+  "dimensions": {"huskylens-sen0305": [320, 240], "sipeed-maix-cube": [240, 320]},
+  "native_app": "color-tracker",
+  "roi_sides": [1, 2],
+  "native_symbols": ["hk_generated_app_color_tracker", "hk_app_camera_open", "hk_app_camera_acquire", "hk_app_camera_find_color", "hk_app_camera_present", "hk_app_camera_release", "hk_app_camera_close"],
+  "script_symbols": ["hmpy_session_begin", "binding_camera_open_obj", "binding_camera_frame_obj", "binding_camera_find_color_obj", "binding_camera_present_obj", "binding_camera_release_obj", "binding_camera_close_obj"],
+  "source_template": "import sys\nimport hackylens as hl\nSIDE = @SIDE@\nlimits = (0, 31, 0, 63, 0, 31)\nregion = (0, 0, SIDE, SIDE)\nhl.camera_open()\ntry:\n    frame = None\n    for _ in range(80):\n        frame = hl.camera_frame()\n        if frame is not None:\n            break\n        hl.sleep_ms(20)\n    if frame is None:\n        raise RuntimeError('no frame')\n    lease, width, height, seq = frame\n    try:\n        blob = hl.camera_find_color(lease, limits, region, 1)\n        hl.camera_present(lease, region, 0x07e0)\n    finally:\n        hl.camera_release(lease)\nfinally:\n    hl.camera_close()\nversion = sys.implementation[1]\nprint('PPA CAMERA', SIDE, width, height, seq, *blob, version[0], version[1], version[2])\n"
+}

@@ -11,6 +11,35 @@ and choose **PIN TO MENU**. The script uses the three-call Display path on
 firmware 0.9.0 and prefers the new frame call when it is available.
 On 0.9.0 use the pinned shortcut for gameplay so the script receives OK.
 
+## PPA 0.3.0 migration contract
+
+The paired workload is the built-in burst replay. The native app uses the
+App SDK and a BASE surface. The prototype uses MicroPython and an opaque
+OVERLAY frame. Both obtain the display dimensions, supply a full RGB565
+background and ordered, filled rectangles, and present each complete scene.
+The common domain is a 240 × 240 viewport centered horizontally, nonempty
+integer rectangles clipped by the game to the viewport, and 16-bit RGB565
+colors. The Python batch encodes five little-endian unsigned 16-bit fields
+per rectangle. The native app issues the corresponding typed surface calls.
+Both read monotonic microseconds to record the measured interval. Elapsed
+times may differ. Button timing, transparency, text and interactive play are
+outside this comparison.
+
+The two apps retain the same fixed-point state, impulse sequence, collision
+rules, gate spacing, scoring and restart. A native timer requests a render,
+while a Python loop advances two steps and submits one frame. Each run starts
+from reset. The [fixture](../conformance/fixtures/sky_glide_migration.json)
+requires both orders, 350 frames per run including warm-up, the first score
+at step 104, a crash at step 156, a stationary interval and a fresh flight.
+The panel probe observes bytes submitted to completed full-screen transfers.
+For every frame the independent check computes the height and gate position,
+reads the glider, gate, score segment and phase from the corresponding pixels,
+and compares CRC32 over each row's big-endian RGB565 bytes in panel order.
+The per-frame CRC must agree within one board. Different screen widths add
+different margins. Across boards the claim covers unchanged task sources
+and the same logical observations on K210. It makes no claim about the
+physical appearance of the panel or portability to a different processor.
+
 ## Reproduce the measurements
 
 Build the diagnostic firmware for the connected board. The image has a

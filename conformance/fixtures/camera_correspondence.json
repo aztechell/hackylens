@@ -1,0 +1,71 @@
+{
+  "id": "k210-camera-correspondence-with-faults",
+  "dimensions": {"huskylens-sen0305": [320, 240], "sipeed-maix-cube": [240, 320]},
+  "detector_source": 4,
+  "detector_max_items": 8,
+  "results": {
+    "closed_before": [-10, "RuntimeError binding inactive"],
+    "open": [0, "none"],
+    "open_again": [0, "none"],
+    "acquire": [0, "value"],
+    "held_acquire": [-6, "RuntimeError binding busy"],
+    "detector_unsupported": [-4, "OSError capability unavailable"],
+    "color_endpoint": [0, "value"],
+    "color_empty": [2, "none"],
+    "color_inverted": [-1, "ValueError invalid binding argument"],
+    "color_zero_minimum": [-1, "ValueError invalid binding argument"],
+    "color_outside": [-1, "ValueError invalid binding argument"],
+    "present_outside": [-1, "ValueError invalid binding argument"],
+    "present_endpoint": [0, "none"],
+    "release": [0, "none"],
+    "release_stale": [-8, "RuntimeError binding inactive"],
+    "present_stale": [-8, "RuntimeError binding inactive"],
+    "acquire_retry": [0, "value"],
+    "release_stale_during_retry": [-8, "RuntimeError binding inactive"],
+    "detect_unopened": [-10, "RuntimeError binding inactive"],
+    "model_invalid": [-1, "ValueError invalid binding argument"],
+    "model_missing": [-15, "OSError binding I/O error"],
+    "model_incompatible": [-3, "ValueError incompatible model or manifest"],
+    "model_changed_pending": [-6, null],
+    "model_open": [0, "none"],
+    "model_duplicate_ready": [-6, "RuntimeError binding busy"],
+    "detect_stale": [-8, "RuntimeError binding inactive"],
+    "detect_begin": [0, null],
+    "detect_running_busy": [-6, null],
+    "detect_release_busy": [-6, null],
+    "detect": [0, "value"],
+    "detect_timeout": [-11, "RuntimeError binding timeout"],
+    "model_reopen_busy": [-6, "RuntimeError binding busy"]
+  },
+  "retirement": {
+    "recovered": {
+      "fault_observations": {"manifest_mutations": 1, "completion_interrupts": 1, "reset_attempts": 1, "kpu_resets": 1, "unloads_after_fault": 1, "unloads_before_reset": 0},
+      "results": {
+        "model_reopen": [0, "none"],
+        "detect_retry_begin": [0, null],
+        "detect_retry": [0, "value"],
+        "model_close": [0, "none"],
+        "detect_closed": [-10, "RuntimeError binding inactive"]
+      }
+    },
+    "clock_quarantined": {
+      "fault_observations": {"manifest_mutations": 1, "completion_interrupts": 1, "reset_attempts": 0, "kpu_resets": 0, "unloads_after_fault": 0, "unloads_before_reset": 0, "clock_stops": 1},
+      "results": {
+        "model_reopen": [-15, "OSError binding I/O error"],
+        "quarantine_camera": [0, "value"]
+      }
+    },
+    "quarantined": {
+      "fault_observations": {"manifest_mutations": 1, "completion_interrupts": 1, "reset_attempts": 1, "kpu_resets": 0, "unloads_after_fault": 0, "unloads_before_reset": 0},
+      "results": {
+        "model_reopen": [-15, "OSError binding I/O error"],
+        "quarantine_camera": [0, "value"]
+      }
+    }
+  },
+  "closing_results": {
+    "release_retry": [0, "none"],
+    "close": [0, "none"],
+    "closed_after": [-10, "RuntimeError binding inactive"]
+  }
+}

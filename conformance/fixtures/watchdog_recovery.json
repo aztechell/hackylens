@@ -1,0 +1,16 @@
+{
+  "id": "wdt1-pinned-script-recovery",
+  "deadline_id": "wdt1-deadline-recovery",
+  "ready": "PPA_WDT_READY",
+  "source": "import hackylens as hl\nprint('PPA_WDT_READY')\nstart = hl.ticks_us()\nwhile hl.ticks_us() - start < 20000000:\n    for _ in range(2000):\n        pass\n",
+  "run_limit_ms": 30000,
+  "deadline_run_limit_ms": 2500,
+  "stop_grace_us": 2000000,
+  "deadline_grace_us": 5000000,
+  "watchdog_timeout_ms": 2000,
+  "recovery_observation_us": 14000000,
+  "idle_observation_us": 3000000,
+  "boot_autostart_id": 65535,
+  "reset_flag": 1,
+  "suppression_line": "[BOOT] pinned autostart unavailable, fallback=MENU"
+}

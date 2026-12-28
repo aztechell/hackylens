@@ -31,9 +31,9 @@ def send(link, command):
     link.flush()
 
 
-def lines_until(link, pattern, timeout=6):
+def lines_until(link, pattern, timeout=6, *, capture=None):
     end = time.monotonic() + timeout
-    lines = []
+    lines = [] if capture is None else capture
     while time.monotonic() < end:
         line = link.readline().decode("ascii", "replace").strip()
         if line:

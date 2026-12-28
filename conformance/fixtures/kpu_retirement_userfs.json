@@ -1,0 +1,7 @@
+{
+  "id": "k210-kpu-dma5-quarantine-userfs-source",
+  "board": "sipeed-maix-cube",
+  "manifest_incompatible": -3,
+  "model_bytes": 1352588,
+  "model_sha256": "33219de6ffa0b24b8c41a82d09888070c72be68356ca457f3b722d25fdff95ab"
+}

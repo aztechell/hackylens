@@ -1,0 +1,7 @@
+{
+  "id": "k210-external-link-authority",
+  "base_diagnostics": ["HKLINK9600", "HKLINKUART", "HKLINKI2C"],
+  "connector_diagnostics": {"sipeed-maix-cube": ["HKLINKGROVE", "HKLINKSPMOD"]},
+  "default_baud": 115200,
+  "next_baud": 9600
+}

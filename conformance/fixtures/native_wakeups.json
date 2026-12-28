@@ -1,0 +1,8 @@
+{
+  "id": "k210-native-wakeup-slots",
+  "app": "buttons",
+  "slots": 8,
+  "busy": -6,
+  "stale": -8,
+  "sentinel": 123456789
+}

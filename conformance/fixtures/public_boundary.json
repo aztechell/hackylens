@@ -1,0 +1,15 @@
+{
+  "id": "k210-public-service-boundary",
+  "workload": "sky-glide",
+  "prototype_imports": ["gc", "hackylens"],
+  "prototype_operations": ["display_frame", "display_size", "ticks_us"],
+  "native_app": "firmware/src/apps/sky_glide/sky_glide_app.c",
+  "native_core": "firmware/src/apps/sky_glide/sky_glide_game.c",
+  "binding": "firmware/src/apps/micropython/micropython_bindings.c",
+  "bridge": "firmware/src/adapters/micropython/micropython_capability_bridge.c",
+  "native_calls": ["hk_app_context_display", "hk_app_context_time", "hk_app_surface_clear", "hk_app_surface_fill_rect", "hk_display_get_info", "hk_time_now_us", "sky_game_step", "sky_game_scene"],
+  "bridge_calls": ["hk_display_get_info", "hk_display_fill_rect", "hk_display_overlay_replace", "hk_display_overlay_present", "hk_time_now_us"],
+  "elf_symbols": ["hk_generated_app_sky_glide", "hk_display_get_info", "hk_display_fill_rect", "hk_app_surface_fill_rect", "hk_time_now_us", "sky_game_step", "sky_game_scene"],
+  "script_symbols": ["binding_display_frame_obj", "binding_display_size_obj", "binding_ticks_us_obj", "micropython_binding_call"],
+  "providers": ["platforms/k210/capabilities/display_adapter.c", "platforms/k210/capabilities/time_adapter.c"]
+}

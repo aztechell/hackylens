@@ -1,0 +1,5 @@
+{
+  "id": "k210-cube-audio-dma-retirement",
+  "board": "sipeed-maix-cube",
+  "maximum_dma_stop_us": 3000
+}

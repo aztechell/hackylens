@@ -1,0 +1,6 @@
+{
+  "id": "k210-kpu-dma5-quarantine",
+  "interrupt_mask": 7,
+  "fifo_threshold": 26,
+  "results": {"busy": -6, "deadline_exceeded": -11, "io": -15, "no_sd": 1}
+}

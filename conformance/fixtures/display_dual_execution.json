@@ -1,0 +1,18 @@
+{
+  "id": "k210-display-dual-execution",
+  "hmpy_version": 1,
+  "hmpy_required_bits": 155,
+  "micropython_version": [1, 28, 0],
+  "app_sdk_version": [0, 5, 0],
+  "dimensions": {"huskylens-sen0305": [320, 240], "sipeed-maix-cube": [240, 240]},
+  "native_app": "sky-glide",
+  "sides": [9, 27],
+  "native_symbols": ["hk_generated_app_sky_glide", "hk_display_get_info", "hk_display_clear", "hk_display_fill_rect", "hk_display_present", "hk_time_now_us"],
+  "script_symbols": ["hmpy_session_begin", "binding_display_size_obj", "binding_display_clear_obj", "binding_display_rect_obj", "binding_display_present_obj", "binding_ticks_us_obj"],
+  "scene_rgb565": [
+    [5, 2, "112b"], [5, 40, "19cf"], [20, 57, "2a94"], [150, 72, "2a94"],
+    [120, 157, "2a94"], [55, 112, "ffff"], [64, 116, "ffff"], [62, 120, "9f7f"],
+    [15, 229, "ff32"], [100, 170, "112b"], [108, 170, "ff32"], [127, 180, "ff32"]
+  ],
+  "source_template": "import sys\nimport hackylens as hl\nSIDE = @SIDE@\nbefore = hl.ticks_us()\nw, h = hl.display_size()\nhl.display_clear(0x112b)\nhl.display_rect(8, 40, SIDE, SIDE, 0x07e0, True)\nhl.display_present()\nafter = hl.ticks_us()\nversion = sys.implementation[1]\nprint('PPA DISPLAY', SIDE, w, h, before, after, version[0], version[1], version[2])\n"
+}
